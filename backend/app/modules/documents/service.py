@@ -17,6 +17,7 @@ from sqlalchemy import Select, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.observability import current_traceparent
 from app.modules.audit import service as audit
 from app.modules.auth.models import User
 from app.modules.auth.roles import ROLE_RANK, Role, rank
@@ -99,6 +100,7 @@ def _enqueue(session: AsyncSession, document: Document, version: DocumentVersion
             version_id=version.id,
             organization_id=document.organization_id,
             status=JobStatus.QUEUED,
+            traceparent=current_traceparent(),
         )
     )
 

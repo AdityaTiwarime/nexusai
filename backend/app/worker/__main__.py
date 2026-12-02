@@ -18,10 +18,12 @@ import sys
 import time
 from pathlib import Path
 
+from prometheus_client import start_http_server
 from redis.asyncio import Redis
 
 import app.db.models  # noqa: F401  (registers all ORM models)
 from app import __version__
+from app.core import observability as obs
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.session import Database
@@ -38,6 +40,7 @@ HEARTBEAT_MAX_AGE = 60
 async def _heartbeat(path: Path, stop: asyncio.Event) -> None:
     while not stop.is_set():
         path.touch()
+        obs.WORKER_HEARTBEAT.set(time.time())
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), HEARTBEAT_SECONDS)
 
@@ -65,7 +68,17 @@ async def _events_loop(processor: EventProcessor, settings: Settings, stop: asyn
 
 
 async def run(settings: Settings) -> None:
+    obs.set_prices(settings.llm_prices_usd_per_million)
+    obs.configure_tracing(
+        service_name=f"{settings.otel_service_name.removesuffix('-api')}-worker",
+        endpoint=settings.otel_exporter_otlp_endpoint,
+        sample_ratio=settings.otel_sample_ratio,
+    )
+    if settings.metrics_enabled and settings.worker_metrics_port:
+        # Plain HTTP on the internal network only (not published by the compose files).
+        start_http_server(settings.worker_metrics_port)
     db = Database(settings)
+    obs.instrument_engine(db.engine)
     embedder = build_embedder(settings)
     ingestor = Ingestor(db.session_factory, LocalStorage(settings.storage_dir), embedder, settings)
     stop = asyncio.Event()

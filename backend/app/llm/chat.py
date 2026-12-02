@@ -6,9 +6,12 @@ endpoint (OpenAI, Azure OpenAI proxies, local servers like vLLM or Ollama's
 OpenAI mode) works through NEXUS_OPENAI_BASE_URL.
 """
 
+import time
 from dataclasses import dataclass
 
 import httpx
+
+from app.core import observability as obs
 
 
 class ChatError(Exception):
@@ -34,8 +37,10 @@ class OpenAIChat:
         timeout: float,
         max_output_tokens: int,
         transport: httpx.AsyncBaseTransport | None = None,
+        purpose: str = "answer",
     ) -> None:
         self.model = model
+        self.purpose = purpose  # metric label: "answer" (AI Chat) or "plan" (agents)
         self.max_output_tokens = max_output_tokens
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
@@ -45,6 +50,38 @@ class OpenAIChat:
         )
 
     async def complete(self, messages: list[dict[str, str]], json_mode: bool = False) -> ChatResult:
+        """Call the provider, recording latency, tokens and estimated cost (metrics + span)."""
+        start = time.perf_counter()
+        with obs.tracer.start_as_current_span(
+            "llm.chat",
+            attributes={"gen_ai.request.model": self.model, "nexus.purpose": self.purpose},
+        ) as span:
+            try:
+                result = await self._complete(messages, json_mode)
+            except ChatError as exc:
+                obs.record_llm(
+                    model=self.model,
+                    purpose=self.purpose,
+                    outcome="retryable_error" if exc.retryable else "error",
+                    seconds=time.perf_counter() - start,
+                )
+                obs.mark_error(span, str(exc))
+                raise
+            cost = obs.record_llm(
+                model=result.model,
+                purpose=self.purpose,
+                outcome="success",
+                seconds=time.perf_counter() - start,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+            )
+            span.set_attribute("gen_ai.response.model", result.model)
+            span.set_attribute("gen_ai.usage.input_tokens", result.input_tokens or 0)
+            span.set_attribute("gen_ai.usage.output_tokens", result.output_tokens or 0)
+            span.set_attribute("nexus.cost_usd", round(cost, 8))
+            return result
+
+    async def _complete(self, messages: list[dict[str, str]], json_mode: bool) -> ChatResult:
         payload: dict[str, object] = {
             "model": self.model,
             "messages": messages,

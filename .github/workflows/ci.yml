@@ -129,6 +129,23 @@ jobs:
         run: |
           pip install pytest
           pytest -v deploy/tests
+      - name: Prometheus config, alert rules and alert unit tests; Grafana dashboard
+        run: |
+          curl -fsSL https://github.com/prometheus/prometheus/releases/download/v3.1.0/prometheus-3.1.0.linux-amd64.tar.gz \
+            | tar xz --strip-components=1 prometheus-3.1.0.linux-amd64/promtool
+          sed 's#/etc/prometheus/alerts.yml#alerts.yml#' infra/prometheus/prometheus.yml > infra/prometheus/prometheus.ci.yml
+          ./promtool check config infra/prometheus/prometheus.ci.yml
+          ./promtool check rules infra/prometheus/alerts.yml
+          ./promtool test rules infra/prometheus/alerts.test.yml
+          python - <<'PY'
+          import json, pathlib
+          for path in pathlib.Path("infra/grafana/dashboards").glob("*.json"):
+              dash = json.loads(path.read_text())
+              targets = [t for p in dash["panels"] for t in p.get("targets", [])]
+              assert targets and all(t["expr"] and t["datasource"]["uid"] == "prometheus" for t in targets), path
+              assert len({p["id"] for p in dash["panels"]}) == len(dash["panels"]), "duplicate panel ids"
+              print(f"{path}: {len(dash['panels'])} panels, {len(targets)} queries")
+          PY
       - name: Render and validate Kubernetes manifests
         run: |
           curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform

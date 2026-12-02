@@ -10,7 +10,8 @@ from redis.asyncio import Redis
 
 import app.db.models  # noqa: F401  (registers all ORM models before first use)
 from app import __version__
-from app.api import health
+from app.api import health, metrics
+from app.core import observability as obs
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
@@ -26,6 +27,7 @@ from app.modules.documents.storage import LocalStorage
 from app.modules.events.router import router as events_router
 from app.modules.integrations.router import router as integrations_router
 from app.modules.integrations.runtime import IntegrationRuntime
+from app.modules.observability.router import router as observability_router
 from app.modules.organizations.router import router as organizations_router
 from app.modules.rag.answer import build_answerer
 from app.modules.rag.router import router as rag_router
@@ -37,11 +39,18 @@ logger = logging.getLogger("nexusai")
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_json)
+    obs.set_prices(settings.llm_prices_usd_per_million)
+    obs.configure_tracing(
+        service_name=settings.otel_service_name,
+        endpoint=settings.otel_exporter_otlp_endpoint,
+        sample_ratio=settings.otel_sample_ratio,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
         app.state.db = Database(settings)
+        obs.instrument_engine(app.state.db.engine)
         app.state.storage = LocalStorage(settings.storage_dir)
         app.state.rate_limiter = build_rate_limiter(settings.redis_url, settings.rate_limit_enabled)
         app.state.embedder = build_embedder(settings)  # embeds search queries
@@ -72,6 +81,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None,
         openapi_url=None if settings.is_production else "/openapi.json",
+        # Tracing is done by RequestContextMiddleware (one server span per request, with the
+        # request ID and route template); FastAPI's built-in spans would duplicate it.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
     )
 
     app.add_middleware(
@@ -79,8 +91,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "traceparent"],
+        expose_headers=["X-Request-ID", "X-Trace-ID"],
     )
     # Added last so it wraps everything (including CORS) and every response gets an ID.
     app.add_middleware(RequestContextMiddleware)
@@ -98,7 +110,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         agents_router,
         integrations_router,
         events_router,
+        observability_router,
     )
     for router in routers:
         app.include_router(router, prefix=settings.api_prefix)
+    app.include_router(metrics.router)
     return app

@@ -133,7 +133,7 @@ Key decisions:
 | 5. Agents + approvals | LangGraph state machine, safe tools, human-in-the-loop approvals | LangGraph |
 | 6. Integrations | Connector framework, mock Salesforce/ServiceNow/Graph, webhooks, retries, rate limits | httpx, HMAC webhook verification |
 | 7. Events | Event schemas, idempotency, retries, dead-letter handling | Transactional outbox, Redis Streams consumer groups (Kafka not justified at this scale) |
-| 8. Observability | Traces, metrics, AI metrics (tokens, cost, latency), dashboards | OpenTelemetry, Prometheus, Grafana |
+| 8. Observability ✅ | Traces, metrics, AI metrics (tokens, cost, latency), dashboards | OpenTelemetry (Jaeger), Prometheus, Grafana |
 | 9. Incident investigation | Evidence gathering, timeline, hypotheses, runbook retrieval, approval-gated remediation | builds on 4, 5, 8 |
 | 10. Enterprise UI + hardening | **Part 1 done:** AWS Terraform, production stack with HTTPS, CI/CD with rollback, Kubernetes, security scans, threat model. **Part 2:** email verification, password reset, MFA/SSO, malware scanning, load tests, remaining pages, interview pack | Terraform/OpenTofu, Caddy, Kubernetes (Kustomize, kind), Checkov, Trivy, OWASP ZAP; later Locust |
 
@@ -216,7 +216,10 @@ On your machine:
 | Domain events: versioned schemas, transactional outbox, Redis Streams consumer groups | ✅ Implemented (Phase 7) |
 | Exactly-once effects, retries with backoff, dead letters with replay, crash recovery | ✅ Implemented (Phase 7) |
 | Signed outbound webhooks (subscriptions per event type) and Events page | ✅ Implemented (Phase 7). Delivered to the mock receiver only |
-| Everything else | ⏳ Planned (Phases 8–9, Phase 10 part 2) |
+| Traces across API, worker, events and connectors; trace IDs in responses and logs | ✅ Implemented (Phase 8) |
+| Prometheus metrics (HTTP, RAG, LLM tokens and estimated cost, agents, connectors, ingestion, events), 12 alert rules, Grafana dashboard | ✅ Implemented (Phase 8); alert routing (Alertmanager) not configured |
+| Observability page (per-organization AI and pipeline health) | ✅ Implemented (Phase 8) |
+| Everything else | ⏳ Planned (Phase 9, Phase 10 part 2) |
 
 ## 9. Feature verification matrix
 
@@ -234,7 +237,7 @@ Filled in only from real test runs and evidence. See `docs/testing.md`.
 | Audit logging | Yes | Yes | `backend/tests/test_rbac_and_tenancy.py`, `test_auth.py` |
 | Reliable events (outbox, dedupe, retries, dead letters, replay, webhooks) | Yes | Yes (real PostgreSQL + Redis) | `backend/tests/test_events.py`, `frontend/src/test/events.test.tsx` |
 | Enterprise connectors (mock systems) | Yes | Yes | `backend/tests/test_integrations.py`, `test_connectors.py`, `frontend/src/test/integrations.test.tsx`, `scripts/smoke_test.py` |
-| Observability | No | No | — |
+| Observability (traces across API/worker/connectors, metrics, alerts, AI cost) | Yes | Yes (tests + a live run with real Jaeger and Prometheus) | `backend/tests/test_observability.py`, `frontend/src/test/observability.test.tsx`, `infra/prometheus/alerts.test.yml`, `docs/observability.md` |
 | Incident investigation | No | No | — |
 | Docker deployment | Yes | Yes (CI builds all images, checks health, and runs an upload → worker → chunks smoke test) | `.github/workflows/ci.yml` (docker job), `scripts/smoke_test.py` |
 | Production stack (HTTPS, headers, rollback) | Yes | Yes (CI: deploy.sh, smoke test over HTTPS, forced rollback, ZAP, Trivy; locally with Caddy + nginx) | `ci.yml` (production-stack job), `deploy/tests`, `docs/testing.md` |

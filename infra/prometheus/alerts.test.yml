@@ -1,0 +1,56 @@
+# Unit tests for the alert rules: promtool test rules infra/prometheus/alerts.test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # 10% of requests fail for 15 minutes.
+      - series: 'nexus_http_requests_total{method="GET",route="/api/v1/documents",status="200"}'
+        values: '0+90x15'
+      - series: 'nexus_http_requests_total{method="GET",route="/api/v1/documents",status="500"}'
+        values: '0+10x15'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NexusAIHighErrorRate
+        exp_alerts: []  # not yet: must last 5 minutes
+      - eval_time: 12m
+        alertname: NexusAIHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: More than 5% of API requests are failing with 5xx
+              runbook: Check the API logs for the request IDs of failing requests, then their traces in Jaeger.
+
+  - interval: 1m
+    input_series:
+      - series: 'nexus_event_dead_letters{job="worker",instance="worker:9101"}'
+        values: '0 0 2 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: NexusAIEventDeadLetters
+        exp_alerts:
+          - exp_labels: {severity: warning, job: worker, instance: "worker:9101"}
+            exp_annotations:
+              summary: "2 event deliveries are dead-lettered"
+              runbook: Open the Events page, fix the receiver, then replay.
+
+  - interval: 1m
+    input_series:
+      # ServiceNow fails half its calls; email is healthy.
+      - series: 'nexus_connector_calls_total{kind="servicenow",operation="create_incident",outcome="success"}'
+        values: '0+5x20'
+      - series: 'nexus_connector_calls_total{kind="servicenow",operation="create_incident",outcome="failure"}'
+        values: '0+5x20'
+      - series: 'nexus_connector_calls_total{kind="email",operation="send",outcome="success"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: NexusAIConnectorFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, kind: servicenow}
+            exp_annotations:
+              summary: "More than 25% of servicenow calls are failing"
+              runbook: The Integrations page shows the last errors; the connector spans show each attempt.

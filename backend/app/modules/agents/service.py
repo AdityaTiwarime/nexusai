@@ -17,6 +17,7 @@ from fastapi import Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import observability as obs
 from app.core.config import Settings
 from app.llm.embeddings import EmbeddingProvider
 from app.modules.agents.graph import EXECUTE_GRAPH, PLAN_GRAPH, Deps, StepStatus
@@ -73,9 +74,10 @@ async def start_run(
     run_id = uuid.uuid4()
     hub = integrations.for_org(session, user.organization_id) if integrations else None
     deps = Deps(session, user, settings, embedder, run_id, planner, hub)
-    state = await PLAN_GRAPH.ainvoke(
-        {"request": request_text.strip()}, config={"configurable": {"deps": deps}}
-    )
+    with obs.tracer.start_as_current_span("agent.plan", attributes={"nexus.planner": planner.name}):
+        state = await PLAN_GRAPH.ainvoke(
+            {"request": request_text.strip()}, config={"configurable": {"deps": deps}}
+        )
     now = datetime.now(UTC)
     run = AgentRun(
         id=run_id,
@@ -226,6 +228,7 @@ async def decide(
         await session.rollback()
         await session.refresh(approval)
         raise Conflict(f"This request is already {approval.status}.")
+    obs.APPROVALS.labels("approved" if approve else "rejected").inc()
 
     run = await session.get(AgentRun, approval.agent_run_id)
     assert run is not None
@@ -293,9 +296,10 @@ async def execute(
     hub = integrations.for_org(session, run.organization_id) if integrations else None
     deps = Deps(session, requester or actor, settings, embedder, run.id, integrations=hub)
     done_before = {s["index"] for s in run.steps if s["status"] == StepStatus.DONE}
-    state = await EXECUTE_GRAPH.ainvoke(
-        {"request": run.request, "steps": run.steps}, config={"configurable": {"deps": deps}}
-    )
+    with obs.tracer.start_as_current_span("agent.execute"):
+        state = await EXECUTE_GRAPH.ainvoke(
+            {"request": run.request, "steps": run.steps}, config={"configurable": {"deps": deps}}
+        )
     run.steps = state["steps"]
     run.status = state["status"]
     run.summary = state["summary"]
@@ -341,6 +345,7 @@ async def execute(
 
 
 def _run_finished(session: AsyncSession, run: AgentRun) -> None:
+    obs.AGENT_RUNS.labels(str(run.status)).inc()
     emit(
         session,
         organization_id=run.organization_id,

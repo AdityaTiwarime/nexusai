@@ -25,7 +25,7 @@ const NAV: NavItem[] = [
   { label: "Events", to: "/events", roles: ["org_admin", "manager"] },
   { label: "Users", to: "/users", roles: ["org_admin", "manager"] },
   { label: "Audit Logs", to: "/audit-logs", roles: ["org_admin"] },
-  { label: "Observability", phase: 8 },
+  { label: "Observability", to: "/observability", roles: ["org_admin", "manager"] },
   { label: "Incidents", phase: 9 },
 ];
 

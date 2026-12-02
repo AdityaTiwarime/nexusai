@@ -20,10 +20,13 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 from fastapi import FastAPI
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
+from app.core.observability import configure_tracing
 from app.main import create_app
 
 TEST_DATABASE_URL = os.environ.get(
@@ -83,6 +86,21 @@ def run_alembic(*args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+# Every test runs with tracing on, spans captured in memory (Phase 8). This also proves
+# the instrumentation never changes behaviour: the whole suite passes with it.
+SPANS = InMemorySpanExporter()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def tracing() -> None:
+    configure_tracing(service_name="nexusai-test", processor=SimpleSpanProcessor(SPANS))
+
+
+@pytest.fixture(autouse=True)
+def clear_spans() -> None:
+    SPANS.clear()
 
 
 @pytest.fixture(scope="session", autouse=True)

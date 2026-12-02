@@ -60,6 +60,8 @@ class DomainEvent(UUIDPrimaryKey, Base):
     # occurred_at. seq keeps the order they were recorded in.
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False, unique=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Trace of the change that produced the event, so consumers' spans join it (Phase 8).
+    traceparent: Mapped[str | None] = mapped_column(String(64))
     publish_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_publish_error: Mapped[str | None] = mapped_column(String(500))
 

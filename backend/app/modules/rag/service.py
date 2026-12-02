@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import observability as obs
 from app.core.config import Settings
 from app.llm.embeddings import EmbeddingProvider
 from app.modules.auth.models import User
@@ -84,10 +85,22 @@ async def ask(
         session.add(conversation)
         history = []
 
-    retrieval = await retrieve(
-        session, user=user, query=question, embedder=embedder, settings=settings
-    )
-    answer = await answerer.answer(question, retrieval.passages, history)
+    with (
+        obs.tracer.start_as_current_span("rag.retrieve") as span,
+        obs.timed(obs.RAG_STAGE_LATENCY, "retrieve"),
+    ):
+        retrieval = await retrieve(
+            session, user=user, query=question, embedder=embedder, settings=settings
+        )
+        span.set_attribute("nexus.passages", len(retrieval.passages))
+    with (
+        obs.tracer.start_as_current_span("rag.answer") as span,
+        obs.timed(obs.RAG_STAGE_LATENCY, "answer"),
+    ):
+        answer = await answerer.answer(question, retrieval.passages, history)
+        span.set_attribute("nexus.answered", answer.answered)
+        span.set_attribute("nexus.citations", len(answer.cited))
+        span.set_attribute("gen_ai.response.model", answer.model)
 
     citations = []
     for number in answer.cited:
@@ -131,6 +144,7 @@ async def ask(
     session.add_all([asked, reply])
     conversation.updated_at = now
     await session.commit()
+    obs.RAG_QUESTIONS.labels("answered" if answer.answered else "no_evidence").inc()
     return conversation, asked, reply
 
 

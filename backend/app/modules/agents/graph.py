@@ -27,6 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import observability as obs
 from app.core.config import Settings
 from app.llm.embeddings import EmbeddingProvider
 from app.modules.agents.models import OutboxMessage, RunStatus, Ticket
@@ -87,19 +88,31 @@ def _context(deps: Deps, index: int, outputs: dict[str, str]) -> ToolContext:
 async def _run_step(deps: Deps, step: dict[str, Any], outputs: dict[str, str]) -> None:
     """Run one tool inside a savepoint, so a failing step can't leave half its writes behind."""
     tool = TOOLS[step["tool"]]
-    try:
-        args = tool.args_model.model_validate(step["args"])  # validated again, right before running
-        async with deps.session.begin_nested():
-            step["result"] = await tool.run(_context(deps, step["index"], outputs), args)
-        step["status"] = StepStatus.DONE
-    except ConnectorError as exc:  # external system problem: its message is user-safe
-        logger.warning("agent step failed", extra={"run_id": str(deps.run_id), "error": str(exc)})
-        step["status"] = StepStatus.FAILED
-        step["error"] = str(exc)
-    except Exception as exc:
-        logger.exception("agent step failed", extra={"run_id": str(deps.run_id), "tool": tool.name})
-        step["status"] = StepStatus.FAILED
-        step["error"] = f"{tool.name} failed: {type(exc).__name__}"
+    with obs.tracer.start_as_current_span(
+        f"agent.tool.{tool.name}",
+        attributes={"nexus.tool": tool.name, "nexus.step": step["index"]},
+    ) as span:
+        try:
+            args = tool.args_model.model_validate(step["args"])  # validated again, right before
+            async with deps.session.begin_nested():
+                step["result"] = await tool.run(_context(deps, step["index"], outputs), args)
+            step["status"] = StepStatus.DONE
+        except ConnectorError as exc:  # external system problem: its message is user-safe
+            logger.warning(
+                "agent step failed", extra={"run_id": str(deps.run_id), "error": str(exc)}
+            )
+            step["status"] = StepStatus.FAILED
+            step["error"] = str(exc)
+        except Exception as exc:
+            logger.exception(
+                "agent step failed", extra={"run_id": str(deps.run_id), "tool": tool.name}
+            )
+            step["status"] = StepStatus.FAILED
+            step["error"] = f"{tool.name} failed: {type(exc).__name__}"
+        outcome = "success" if step["status"] == StepStatus.DONE else "failure"
+        obs.AGENT_STEPS.labels(tool.name, outcome).inc()
+        if outcome == "failure":
+            obs.mark_error(span, step["error"])
 
 
 # --- plan graph ----------------------------------------------------------------------

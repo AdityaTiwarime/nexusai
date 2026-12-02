@@ -36,7 +36,7 @@ flowchart TB
     end
 
     subgraph Observability
-        OTEL[OpenTelemetry collector]
+        OTEL[Jaeger<br/>OTLP traces]
         PROM[Prometheus]
         GRAF[Grafana]
     end
@@ -59,9 +59,12 @@ flowchart TB
     Workers --> LLM
     API -. events .-> KAFKA
     KAFKA -. events .-> Workers
-    API -. traces/metrics .-> OTEL
-    Workers -. traces/metrics .-> OTEL
-    OTEL --> PROM --> GRAF
+    API -. traces .-> OTEL
+    Workers -. traces .-> OTEL
+    PROM -. scrapes /metrics .-> API
+    PROM -. scrapes :9101 .-> Workers
+    GRAF --> PROM
+    GRAF --> OTEL
 ```
 
 ## Component responsibilities

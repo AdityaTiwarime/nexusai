@@ -49,9 +49,11 @@ npm run build
 
 ## Results (actual runs)
 
-Latest run: 2 Dec 2026, Linux, Python 3.13, Node 22, PostgreSQL 16. GitHub Actions runs the same suites (plus the Docker stack, production stack and Kubernetes checks) on every push.
+Latest run: 2 Dec 2026 (Phase 8), Linux, Python 3.13, Node 22, PostgreSQL 16. GitHub Actions runs the same suites (plus the Docker stack, production stack and Kubernetes checks) on every push.
 
-### Backend: 264 passed
+### Backend: 279 passed
+
+Tracing is on for the whole suite (spans captured in memory), so every test also runs with the instrumentation active.
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -73,11 +75,12 @@ Latest run: 2 Dec 2026, Linux, Python 3.13, Node 22, PostgreSQL 16. GitHub Actio
 | `test_integrations.py` | 20 | Against the **in-process mock services** (real HTTP over ASGI): connecting ServiceNow (health check, webhook registered, secret shown once, **password never returned and stored encrypted**); invalid connections rejected **before anything is contacted** (cloud metadata IP, internal host, wrong scheme, credentials in URL, missing/extra secret fields); one per kind, admin only; wrong credentials show as failing (401 not retried) and can be fixed, with **no secret values in the audit log**; other organizations get 404; **a full agent run creates a ServiceNow incident (urgency, caller, correlation id), looks up the Salesforce contact and sends the email with the incident number**; **flaky 503s are retried (3 attempts) without a duplicate incident**; a rate-limited system fails the step, logs 3 attempts, and **retry later creates exactly one incident**; same idempotency key returns the same incident; disabled or missing connections fall back to internal records; an expired Salesforce token is refreshed; **resolving the incident updates the ticket through a signed webhook**; webhook verification (duplicate, wrong secret, **replayed timestamp, tampered body**, missing headers, oversized, malformed, unknown); secret rotation; disabled integrations reject webhooks |
 | `test_connectors.py` | 16 | Host allowlist accepts listed hosts and subdomains and rejects look-alikes, internal addresses and `file://`; **timeouts are retried with exponential backoff and jitter**, then reported; **`Retry-After` is honoured but capped**; 4xx errors aren't retried; auth and idempotency headers are sent; redirects aren't followed; Graph-style email payload; encryption round trip and wrong-key rejection |
 | `test_events.py` | 15 | Payloads must match their schema; **an event commits with its change or not at all**; a processed document reaches the log and the daily stats; an agent workflow emits its full lifecycle; **duplicate deliveries take effect once**; **events wait in the outbox while Redis is down**, then publish; **a crashed consumer's messages are reclaimed**; subscribers receive **HMAC-signed** events, only for their subscribed types; **a failing endpoint is retried, dead-lettered and replayed**; a transient failure recovers without a dead letter; retries wait for their backoff; subscription URLs must be allowlisted and types known; disabled or deleted subscriptions receive nothing; events are tenant-scoped and role-restricted |
+| `test_observability.py` | 15 | `/metrics` uses **route templates, never raw paths with IDs**; metrics token required when set; metrics can be disabled; **a question is one trace** (server span with route, status and request ID, `rag.retrieve`/`rag.answer` children, database spans **without bound values**) and the response's `X-Trace-ID` matches; an incoming `traceparent` is continued; 5xx marks the span as failed; **log lines carry the trace ID**; **the worker joins the upload's trace**; LLM **tokens and estimated cost** (prefix-matched prices) in metrics, span and summary; unpriced models cost 0; LLM failures counted and marked; **an approval's trace includes the agent tool and the ServiceNow call, which receives our `traceparent`**, and the events it writes carry the trace; **upload → worker → event → webhook is one trace**, the webhook receiver gets the `traceparent`; the summary API's numbers (answer rate, latency, daily series, documents) are correct, **tenant-scoped** and manager/admin only |
 | `test_rate_limit.py` | 6 | Repeated failed logins **lock the account temporarily** (even the right password gets 429 with `Retry-After`), other accounts unaffected; successful logins don't count; per-IP login and sign-up limits; **Redis down → requests still allowed** and readiness stays ok with Redis reported as a non-critical error |
 
 Lint (`ruff check`, `ruff format --check`) clean. `pip-audit`: no known vulnerabilities.
 
-### Frontend: 50 passed
+### Frontend: 54 passed
 
 Plus `tsc` type check, production build, and `npm audit` (production dependencies) clean.
 
@@ -89,8 +92,13 @@ Plus `tsc` type check, production build, and `npm audit` (production dependencie
 | `agents.test.tsx` | 8 | Starting a task from an example shows the planned steps, "needs approval" badges, exact arguments and time left; completed runs show results, verification, approver and comment; managers can retry failed approved runs; planning failures show guidance; the Approvals page shows exactly what will run and sends approve with a comment; **no decision buttons on your own request**; the server's refusal reason is shown; employees don't get the Approvals page |
 | `integrations.test.tsx` | 6 | Connection health, masked credentials, webhook URL and the call log (attempts, errors); connecting with the bundled mock values sends the right payload and shows the webhook secret once; the server's refusal (e.g. host not allowed) is shown; admins can test a failing connection; read-only for managers; agent runs link the ServiceNow incident and show the Salesforce customer |
 | `events.test.tsx` | 5 | Pipeline health, dead letters, subscriptions and the event log (expandable payloads); an admin replays a dead letter; creating a subscription sends the right payload and shows the signing secret once; managers can look but not replay or change subscriptions; an unreachable event bus is explained |
+| `observability.test.tsx` | 4 | AI Chat KPIs (questions, no-evidence rate, p50/p95, cost), questions-per-day chart and per-model table; agents and approval wait; connector table flags success below 95%; dead-letter and tracing badges; changing the period refetches; empty period and tracing-off messages; hidden from employees |
 | `chat.test.tsx` | 7 | AI Chat: asking (Enter to send) shows the cited answer, **both the [1] marker and the source card link to the exact chunk**, offline-mode label and latency; follow-ups send the conversation ID; "no evidence" answers are clearly marked; **restricted sources show as unavailable without links**; provider errors show the API's message. Search: ranked passages with keyword badge, score, highlights and chunk links; empty results message |
 
+
+### Phase 8: live observability run (2 Dec 2026)
+
+API, worker and mock services run locally with `NEXUS_OTEL_EXPORTER_OTLP_ENDPOINT` pointing at a real **Jaeger 2.1** binary, and a real **Prometheus 3.1** binary scraping the API and the worker with the repository's alert rules. A script registered an organization, uploaded a document, asked two questions, connected the mock ServiceNow and approved an agent run. In Jaeger: the **upload trace had 31 spans from both `nexusai-api` and `nexusai-worker`** (`POST /api/v1/documents` → `ingestion.job` → `event.stats document.processed`); the **approval trace had 46 spans** including `agent.tool.create_ticket` and `connector.servicenow.create_incident`. In Prometheus: both targets `up`, request, RAG, connector, event and worker-heartbeat series present, and **all 21 dashboard queries ran without errors**. `promtool check config`, `check rules` (12 rules) and `test rules` pass.
 
 ### Phase 10: deployment and security checks
 

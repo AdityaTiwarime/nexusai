@@ -11,6 +11,8 @@ import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
+from opentelemetry import trace
+
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Attributes every LogRecord has; anything else was passed via `extra=` and is logged as a field.
@@ -34,6 +36,26 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str)
+
+
+_base_factory = logging.getLogRecordFactory()
+
+
+def _record_with_trace(*args: object, **kwargs: object) -> logging.LogRecord:
+    """Stamp each record with the current trace and span when it is created (Phase 8).
+
+    Done at creation, not formatting, because handlers may format later (queues, tests).
+    The fields then come out like any other `extra` field.
+    """
+    record = _base_factory(*args, **kwargs)
+    ctx = trace.get_current_span().get_span_context()
+    if ctx.is_valid:
+        record.trace_id = format(ctx.trace_id, "032x")
+        record.span_id = format(ctx.span_id, "016x")
+    return record
+
+
+logging.setLogRecordFactory(_record_with_trace)
 
 
 def configure_logging(level: str = "INFO", json_logs: bool = True) -> None:

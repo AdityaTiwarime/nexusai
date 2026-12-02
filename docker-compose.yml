@@ -22,6 +22,8 @@ x-backend-env: &backend-env
   NEXUS_INTEGRATION_ALLOWED_HOSTS: ${NEXUS_INTEGRATION_ALLOWED_HOSTS:-mock-services,localhost}
   # How other containers (e.g. the mock ServiceNow sending webhooks) reach this API.
   NEXUS_PUBLIC_API_URL: ${NEXUS_PUBLIC_API_URL:-http://backend:8000}
+  # Traces: set to http://jaeger:4318 when running the observability profile.
+  NEXUS_OTEL_EXPORTER_OTLP_ENDPOINT: ${NEXUS_OTEL_EXPORTER_OTLP_ENDPOINT:-}
 
 services:
   db:
@@ -109,6 +111,38 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # --- Observability (optional): docker compose --profile observability up ---------------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [observability]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+
+  jaeger:
+    # Receives traces over OTLP/HTTP (4318) and shows them at http://localhost:16686.
+    image: jaegertracing/jaeger:2.1.0
+    profiles: [observability]
+    ports:
+      - "${JAEGER_UI_PORT:-16686}:16686"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    depends_on: [prometheus, jaeger]
 
 volumes:
   pgdata:

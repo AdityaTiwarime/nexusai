@@ -4,7 +4,7 @@
 
 **Enterprise Intelligence & Autonomous Workflow Platform.** A portfolio implementation of the kind of system a Forward Deployed Engineer builds: it connects scattered company knowledge, business applications and workflows into one secure, AI-powered platform with cited answers, approval-gated AI agents and full observability.
 
-> **Status: Phases 1–7 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; cloud deployment and security hardening). Phases 8–9 (observability, incident investigation) are next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
+> **Status: Phases 1–8 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; observability; cloud deployment and security hardening). Phase 9 (incident investigation) is next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
 
 | Integrations: health and call log | Agent run across ServiceNow, Salesforce and email |
 |---|---|
@@ -31,6 +31,17 @@ A 5,000-person company keeps knowledge in documents, a CRM, a ticketing system a
 All data is synthetic. No real customer data or credentials are used.
 
 ## What works today
+
+**Phase 8: observability**
+
+- **Traces that follow the work across processes**: an upload's trace continues into the worker that processes it and the webhook it triggers; an approval's trace includes the agent tool and the ServiceNow call, which receives the trace context. OpenTelemetry, exported to Jaeger (or any OTLP backend). Every response carries `X-Trace-ID`, and every log line carries `trace_id`.
+- **Prometheus metrics** for requests, AI Chat (answer rate, stage latency), LLM calls (**tokens and estimated cost** by model), agents, connectors, document processing and the event pipeline, with route templates instead of raw paths so no IDs leak into labels.
+- **Grafana dashboard and 12 alert rules** (errors, latency, LLM failures and cost, failing connectors, stuck worker or outbox, dead letters), with promtool unit tests in CI.
+- **Observability page** in the app: each organization's answer rate, latency, tokens and cost, agent and approval flow, connector health and processing failures. Details: [`docs/observability.md`](docs/observability.md).
+
+**Phase 7: reliable events**
+
+- Important changes become **versioned events** written in the same transaction (transactional outbox), delivered through **Redis Streams consumer groups** with exactly-once effects, retries with backoff, **dead letters with replay**, and **signed outbound webhooks**. Events page with pipeline health. Details: [`docs/events-design.md`](docs/events-design.md).
 
 **Phase 10 (part 1): cloud deployment and security hardening**
 
@@ -121,10 +132,10 @@ Full diagrams, component responsibilities and design decisions: [`docs/architect
 | Layer | Now (Phase 10, part 1) | Planned |
 |---|---|---|
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query | — |
-| Backend | Python 3.13, FastAPI, Pydantic, SQLAlchemy 2 (async), Alembic, PyJWT, Argon2, pypdf, python-docx, httpx, LangGraph, cryptography (Fernet); background worker; hybrid RAG with an OpenAI-compatible LLM client; connector framework | Kafka event log |
-| Data | PostgreSQL 16 + pgvector, Redis | Kafka |
+| Backend | Python 3.13, FastAPI, Pydantic, SQLAlchemy 2 (async), Alembic, PyJWT, Argon2, pypdf, python-docx, httpx, LangGraph, cryptography (Fernet); background worker; hybrid RAG with an OpenAI-compatible LLM client; connector framework; transactional outbox with Redis Streams | — |
+| Data | PostgreSQL 16 + pgvector, Redis (rate limits, event streams) | — |
 | Infra | Docker, Docker Compose, Caddy, GitHub Actions; Terraform/OpenTofu for AWS (EC2, VPC, IAM, KMS, Secrets Manager, S3, SSM; mock-tested); Kubernetes (Kustomize, kind in CI) | Real AWS deployment, managed database (RDS) |
-| Observability | Structured logs, request IDs | OpenTelemetry, Prometheus, Grafana |
+| Observability | Structured JSON logs with request and trace IDs, OpenTelemetry traces (Jaeger), Prometheus metrics and alerts, Grafana dashboard | Log shipping, Alertmanager |
 | Testing | pytest, Vitest, Testing Library, `tofu test`, kubeconform, Checkov, Trivy, OWASP ZAP, shellcheck | Playwright, Locust |
 
 ## Quick start (Docker)
@@ -145,6 +156,8 @@ Then open:
 - Optional: set `NEXUS_OPENAI_API_KEY` and `NEXUS_ANSWER_PROVIDER=openai` (and `NEXUS_EMBEDDING_PROVIDER=openai`) in `.env` for LLM answers and semantic search. If you change the embedding provider, reprocess your documents.
 - API docs (Swagger): http://localhost:8000/docs
 - Readiness: http://localhost:8000/api/v1/health/ready
+
+Optional observability stack: set `NEXUS_OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318` in `.env`, then `docker compose --profile observability up --build` for Grafana (http://localhost:3000), Prometheus (http://localhost:9090) and Jaeger (http://localhost:16686). See [`docs/observability.md`](docs/observability.md).
 
 Stop with `Ctrl+C`, or `docker compose down` (add `-v` to also delete the database volume).
 
@@ -242,6 +255,8 @@ Interactive docs: http://localhost:8000/docs (disabled in production).
 | GET | `/api/v1/events/failures` | manager, org admin | Retrying and dead-lettered deliveries with the last error |
 | POST | `/api/v1/events/failures/replay` | org admin | Replay a dead letter (audited) |
 | GET / POST / PATCH / DELETE | `/api/v1/events/subscriptions` | view: manager; change: org admin | Signed outbound webhooks per event type (secret shown once) |
+| GET | `/api/v1/observability/summary?days=7` | manager, org admin | Organization's AI Chat, agent, connector and processing health (1–90 days) |
+| GET | `/metrics` | Prometheus (internal; optional Bearer token) | Prometheus metrics; not exposed through the public proxy |
 
 **Creating the platform super admin** (there is deliberately no API for this):
 
@@ -264,6 +279,8 @@ All backend settings are environment variables with the `NEXUS_` prefix, validat
 - [`docs/ai-design.md`](docs/ai-design.md): ingestion, retrieval, answers with citations, prompt-injection handling, evaluation results, limitations
 - [`docs/deployment.md`](docs/deployment.md): AWS (Terraform), production stack, CI/CD with rollback, backups, Kubernetes, what CI verifies, honest limits
 - [`docs/threat-model.md`](docs/threat-model.md): STRIDE threat model across all trust boundaries, residual risks
+- [`docs/events-design.md`](docs/events-design.md): outbox, Redis Streams, exactly-once effects, dead letters, signed webhooks
+- [`docs/observability.md`](docs/observability.md): traces across API and worker, metrics, alerts, dashboard, AI cost, honest limits
 - [`docs/operations.md`](docs/operations.md): services, worker, queries, troubleshooting
 - [`docs/testing.md`](docs/testing.md): test strategy and actual results
 

@@ -184,6 +184,8 @@ class IngestionJob(UUIDPrimaryKey, Base):
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     worker_id: Mapped[str | None] = mapped_column(String(80))
     last_error: Mapped[str | None] = mapped_column(String(1000))
+    # Trace of the request that queued the job, so the worker's spans join it (Phase 8).
+    traceparent: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

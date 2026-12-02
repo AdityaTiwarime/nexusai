@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.observability import current_traceparent
 from app.modules.events.models import DomainEvent
 from app.modules.events.schemas import EVENT_TYPES, UnknownEventType
 
@@ -22,7 +23,12 @@ def emit(
     version, schema = EVENT_TYPES[type]
     data = schema.model_validate(payload).model_dump(mode="json")
     event = DomainEvent(
-        id=uuid.uuid4(), organization_id=organization_id, type=type, version=version, payload=data
+        id=uuid.uuid4(),
+        organization_id=organization_id,
+        type=type,
+        version=version,
+        payload=data,
+        traceparent=current_traceparent(),
     )
     session.add(event)
     return event

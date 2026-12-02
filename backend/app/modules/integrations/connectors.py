@@ -26,7 +26,9 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+from opentelemetry import propagate, trace
 
+from app.core import observability as obs
 from app.core.config import Settings
 
 logger = logging.getLogger("nexusai.integrations")
@@ -129,6 +131,29 @@ class HttpConnector:
         headers: dict[str, str] | None = None,
         **kwargs: Any,
     ) -> httpx.Response:
+        """One logical call (with its retries) = one span; each attempt is a child HTTP span."""
+        with obs.tracer.start_as_current_span(
+            f"connector.{self.kind}.{operation}",
+            attributes={"nexus.connector": self.kind, "nexus.operation": operation},
+        ) as span:
+            try:
+                return await self._call_with_retries(
+                    operation, method, path, retry=retry, headers=headers, **kwargs
+                )
+            except ConnectorError as exc:
+                obs.mark_error(span, str(exc))
+                raise
+
+    async def _call_with_retries(
+        self,
+        operation: str,
+        method: str,
+        path: str,
+        *,
+        retry: bool,
+        headers: dict[str, str] | None = None,
+        **kwargs: Any,
+    ) -> httpx.Response:
         max_attempts = self.settings.integration_max_attempts if retry else 1
         started = time.perf_counter()
         attempts = 0
@@ -140,8 +165,15 @@ class HttpConnector:
                 attempts += 1
                 response: httpx.Response | None = None
                 try:
+                    # W3C trace context, so the other system can join our trace. (The httpx
+                    # instrumentation also sets it, but not for custom transports.)
+                    trace_headers: dict[str, str] = {}
+                    propagate.inject(trace_headers)
                     response = await client.request(
-                        method, path, headers={**self._auth_headers(), **(headers or {})}, **kwargs
+                        method,
+                        path,
+                        headers={**trace_headers, **self._auth_headers(), **(headers or {})},
+                        **kwargs,
                     )
                     status = response.status_code
                 except httpx.TimeoutException:
@@ -176,6 +208,12 @@ class HttpConnector:
         started: float,
         error: str | None,
     ) -> None:
+        elapsed = time.perf_counter() - started
+        obs.CONNECTOR_CALLS.labels(self.kind, operation, outcome).inc()
+        obs.CONNECTOR_LATENCY.labels(self.kind, operation).observe(elapsed)
+        span = trace.get_current_span()
+        span.set_attribute("nexus.attempts", attempts)
+        span.set_attribute("nexus.outcome", outcome)
         if self.recorder is None:
             return
         record = CallRecord(

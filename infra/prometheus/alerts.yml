@@ -1,0 +1,109 @@
+# Alert rules. Thresholds are starting points for a small deployment; tune them to real
+# traffic. Each rule says what is wrong and where to look first.
+groups:
+  - name: nexusai-api
+    rules:
+      - alert: NexusAIHighErrorRate
+        expr: |
+          sum(rate(nexus_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(nexus_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: More than 5% of API requests are failing with 5xx
+          runbook: Check the API logs for the request IDs of failing requests, then their traces in Jaeger.
+
+      - alert: NexusAISlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(nexus_http_request_duration_seconds_bucket{route!="/api/v1/chat/ask"}[5m]))) > 2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 95th percentile API latency (excluding AI Chat) is above 2 s
+          runbook: Look at the slowest traces in Jaeger; database spans usually show the cause.
+
+      - alert: NexusAIApiDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Prometheus cannot scrape the API
+
+  - name: nexusai-ai
+    rules:
+      - alert: NexusAILLMErrors
+        expr: |
+          sum(rate(nexus_llm_requests_total{outcome!="success"}[10m]))
+            / sum(rate(nexus_llm_requests_total[10m])) > 0.2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 20% of LLM provider calls are failing
+          runbook: Check the provider status page and the llm.chat spans' error messages.
+
+      - alert: NexusAISlowAnswers
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(nexus_rag_stage_duration_seconds_bucket{stage="answer"}[10m]))) > 15
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 95th percentile answer generation is above 15 s
+
+      - alert: NexusAINoEvidenceSpike
+        expr: |
+          sum(rate(nexus_rag_questions_total{outcome="no_evidence"}[30m]))
+            / sum(rate(nexus_rag_questions_total[30m])) > 0.5
+        for: 30m
+        labels: {severity: info}
+        annotations:
+          summary: Over half of questions get "no evidence" answers
+          runbook: Documents may have failed processing or users ask about missing topics.
+
+      - alert: NexusAILLMDailyCost
+        expr: sum(increase(nexus_llm_cost_usd_total[24h])) > 20
+        labels: {severity: warning}
+        annotations:
+          summary: Estimated LLM spend in the last 24 hours is above $20
+
+  - name: nexusai-integrations
+    rules:
+      - alert: NexusAIConnectorFailing
+        expr: |
+          sum by (kind) (rate(nexus_connector_calls_total{outcome="failure"}[10m]))
+            / sum by (kind) (rate(nexus_connector_calls_total[10m])) > 0.25
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 25% of {{ $labels.kind }} calls are failing"
+          runbook: The Integrations page shows the last errors; the connector spans show each attempt.
+
+  - name: nexusai-background
+    rules:
+      - alert: NexusAIWorkerDown
+        expr: up{job="worker"} == 0 or time() - nexus_worker_last_loop_timestamp > 120
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: The worker is down or stuck (no heartbeat for 2 minutes)
+
+      - alert: NexusAIEventOutboxStuck
+        expr: nexus_event_outbox_oldest_seconds > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Events have been waiting more than 5 minutes to be published
+          runbook: Redis may be down; events are safe in the outbox and will flow once it is back.
+
+      - alert: NexusAIEventDeadLetters
+        expr: nexus_event_dead_letters > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} event deliveries are dead-lettered"
+          runbook: Open the Events page, fix the receiver, then replay.
+
+      - alert: NexusAIIngestionFailures
+        expr: sum(increase(nexus_ingestion_jobs_total{outcome="failed"}[1h])) > 5
+        labels: {severity: info}
+        annotations:
+          summary: More than 5 documents failed processing in the last hour

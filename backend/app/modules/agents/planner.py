@@ -285,6 +285,7 @@ def build_planner(settings: Settings) -> Planner:
                 base_url=settings.openai_base_url,
                 timeout=settings.chat_timeout_seconds,
                 max_output_tokens=settings.chat_max_output_tokens,
+                purpose="plan",
             ),
             max_steps=settings.agent_max_steps,
         )

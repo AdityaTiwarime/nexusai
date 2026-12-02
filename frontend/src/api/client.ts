@@ -484,6 +484,41 @@ export interface WebhookSubscription {
   secret?: string | null;
 }
 
+export interface ObservabilitySummary {
+  days: number;
+  since: string;
+  tracing_enabled: boolean;
+  chat: {
+    questions: number;
+    answered: number;
+    no_evidence: number;
+    no_evidence_rate: number | null;
+    latency_p50_ms: number | null;
+    latency_p95_ms: number | null;
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: number;
+    by_model: { model: string; answers: number; input_tokens: number; output_tokens: number; estimated_cost_usd: number }[];
+    daily: { day: string; questions: number; no_evidence: number; tokens: number }[];
+  };
+  agents: { runs_by_status: Record<string, number>; approvals_pending: number; approval_wait_p50_minutes: number | null };
+  connectors: {
+    kind: string;
+    calls: number;
+    failures: number;
+    success_rate: number | null;
+    latency_p95_ms: number | null;
+    avg_attempts: number | null;
+  }[];
+  pipeline: {
+    documents_by_status: Record<string, number>;
+    jobs_failed: number;
+    jobs_retried: number;
+    event_dead_letters: number;
+    event_retrying: number;
+  };
+}
+
 // --- endpoints ---------------------------------------------------------------------
 
 const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
@@ -600,6 +635,8 @@ export const api = {
   updateSubscription: (id: string, status: "active" | "disabled") =>
     request<WebhookSubscription>(`/events/subscriptions/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   deleteSubscription: (id: string) => request<void>(`/events/subscriptions/${id}`, { method: "DELETE" }),
+
+  observabilitySummary: (days = 7) => request<ObservabilitySummary>(`/observability/summary?days=${days}`),
 
   downloadDocument: (id: string, version: DocumentVersion) =>
     download(`/documents/${id}/download?version=${version.version}`, version.original_filename),

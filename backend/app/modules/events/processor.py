@@ -26,12 +26,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from opentelemetry import propagate
 from redis.asyncio import Redis
 from redis.exceptions import RedisError, ResponseError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import observability as obs
 from app.core.config import Settings
 from app.core.crypto import SecretBox
 from app.modules.events.models import (
@@ -134,7 +136,26 @@ class EventProcessor:
                 event.last_publish_error = None
                 published += 1
             await session.commit()
+        if published:
+            obs.EVENTS_PUBLISHED.inc(published)
         return published
+
+    async def update_gauges(self) -> None:
+        """Pipeline health for Prometheus (all organizations: it describes the pipeline)."""
+        async with self.sessions() as session:
+            backlog, oldest = (
+                await session.execute(
+                    select(func.count(), func.min(DomainEvent.occurred_at)).where(
+                        DomainEvent.published_at.is_(None)
+                    )
+                )
+            ).one()
+            dead = await session.scalar(
+                select(func.count()).where(EventConsumption.status == "dead")
+            )
+        obs.OUTBOX_BACKLOG.set(backlog)
+        obs.OUTBOX_OLDEST.set((datetime.now(UTC) - oldest).total_seconds() if oldest else 0)
+        obs.DEAD_LETTERS.set(dead or 0)
 
     # --- consume: stream -> handlers -------------------------------------------------------
 
@@ -228,12 +249,26 @@ class EventProcessor:
                 return "duplicate"
 
             error: str | None
-            try:
-                async with session.begin_nested():  # handler changes roll back on exceptions
-                    error = await handler(session, event)
-            except Exception as exc:
-                logger.exception("event handler failed", extra={"consumer": consumer})
-                error = f"{type(exc).__name__}: {exc}"
+            kind = consumer.split(":", 1)[0]  # "stats" or "webhook": bounded metric label
+            # The span joins the trace of the change that produced the event.
+            with obs.tracer.start_as_current_span(
+                f"event.{kind} {event.type}",
+                context=obs.context_from(event.traceparent),
+                attributes={
+                    "nexus.event_id": str(event_id),
+                    "nexus.event_type": event.type,
+                    "nexus.consumer": kind,
+                    "nexus.attempt": row.attempts + 1,
+                },
+            ) as span:
+                try:
+                    async with session.begin_nested():  # handler changes roll back on exceptions
+                        error = await handler(session, event)
+                except Exception as exc:
+                    logger.exception("event handler failed", extra={"consumer": consumer})
+                    error = f"{type(exc).__name__}: {exc}"
+                if error is not None:
+                    obs.mark_error(span, error[:200])
 
             row.attempts += 1
             if error is None:
@@ -250,6 +285,7 @@ class EventProcessor:
                 row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=delay)
             status = row.status
             await session.commit()
+            obs.EVENT_DELIVERIES.labels(kind, "success" if status == "done" else status).inc()
             return status
 
     async def retry_once(self) -> int:
@@ -282,6 +318,7 @@ class EventProcessor:
         relayed = await self.relay_once()
         consumed = await self.consume_once()
         retried = await self.retry_once()
+        await self.update_gauges()
         return bool(relayed or consumed or retried)
 
     # --- consumers ------------------------------------------------------------------------
@@ -318,6 +355,7 @@ class EventProcessor:
                 "X-NexusAI-Timestamp": timestamp,
                 "X-NexusAI-Signature": webhook_signature(secret, timestamp, body),
             }
+            propagate.inject(headers)  # receivers can join the trace of the original change
             sub.last_delivery_at = datetime.now(UTC)
             try:
                 async with httpx.AsyncClient(

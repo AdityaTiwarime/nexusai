@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import observability as obs
 from app.core.config import Settings
 from app.llm.embeddings import EmbeddingError, EmbeddingProvider
 from app.modules.documents.chunking import chunk_segments
@@ -54,7 +55,7 @@ _CLAIM = text(
             ORDER BY run_after
             FOR UPDATE SKIP LOCKED
             LIMIT 1)
-    RETURNING id, document_id, version_id, attempts
+    RETURNING id, document_id, version_id, attempts, traceparent
     """
 )
 
@@ -65,6 +66,7 @@ class ClaimedJob:
     document_id: uuid.UUID
     version_id: uuid.UUID
     attempts: int
+    traceparent: str | None = None
 
 
 class _Superseded(Exception):
@@ -113,20 +115,40 @@ class Ingestor:
         return True
 
     async def handle(self, job: ClaimedJob) -> None:
+        # The span joins the trace of the upload request that queued the job.
+        with obs.tracer.start_as_current_span(
+            "ingestion.job",
+            context=obs.context_from(job.traceparent),
+            attributes={
+                "nexus.document_id": str(job.document_id),
+                "nexus.attempt": job.attempts,
+            },
+        ) as span:
+            outcome = await self._handle(job)
+            span.set_attribute("nexus.outcome", outcome)
+            if outcome in ("failed", "error"):
+                obs.mark_error(span, outcome)
+
+    async def _handle(self, job: ClaimedJob) -> str:
         started = time.perf_counter()
         log = {"job_id": str(job.id), "document_id": str(job.document_id), "attempt": job.attempts}
+        outcome = "done"
         try:
             chunks = await self._process(job)
         except _Superseded:
+            outcome = "superseded"
             await self._finish(job, JobStatus.SUPERSEDED)
             logger.info("job superseded", extra=log)
         except _Permanent as exc:
+            outcome = "failed"
             await self._fail(job, str(exc), str(exc), retryable=False)
             logger.warning("job failed", extra={**log, "error": str(exc)})
         except EmbeddingError as exc:
+            outcome = "error"
             await self._fail(job, str(exc), "Embedding failed", retryable=exc.retryable)
             logger.warning("embedding error", extra={**log, "error": str(exc)})
         except Exception as exc:
+            outcome = "error"
             logger.exception("unexpected ingestion error", extra=log)
             await self._fail(
                 job, f"{type(exc).__name__}: {exc}"[:1000], "Unexpected processing error",
@@ -141,6 +163,9 @@ class Ingestor:
                     "ms": round((time.perf_counter() - started) * 1000),
                 },
             )
+        obs.INGESTION_JOBS.labels(outcome).inc()
+        obs.INGESTION_LATENCY.observe(time.perf_counter() - started)
+        return outcome
 
     async def _load(
         self, session: AsyncSession, job: ClaimedJob, lock: bool = False

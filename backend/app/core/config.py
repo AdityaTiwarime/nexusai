@@ -132,6 +132,26 @@ class Settings(BaseSettings):
     event_batch_size: int = Field(default=50, ge=1, le=500)
     webhook_delivery_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
+    # --- Observability (Phase 8) ---
+    # Traces go to any OTLP/HTTP endpoint (Jaeger, Tempo, an OpenTelemetry Collector).
+    # Empty = tracing off (no spans are recorded or exported).
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "nexusai-api"
+    otel_sample_ratio: float = Field(default=1.0, ge=0, le=1)
+    # Prometheus metrics at /metrics. If a token is set, scrapers must send it as a Bearer token.
+    metrics_enabled: bool = True
+    metrics_token: SecretStr = SecretStr("")
+    # The worker serves its own /metrics on this port (0 = off).
+    worker_metrics_port: int = Field(default=9101, ge=0, le=65535)
+    # Estimated LLM cost: USD per 1M tokens, as {"model": [input, output]}. Unknown models cost 0.
+    llm_prices_usd_per_million: dict[str, tuple[float, float]] = Field(
+        default_factory=lambda: {
+            "gpt-4o-mini": (0.15, 0.60),
+            "gpt-4o": (2.50, 10.00),
+            "gpt-4.1-mini": (0.40, 1.60),
+        }
+    )
+
     # --- Background worker ---
     worker_poll_seconds: float = Field(default=1.0, gt=0, le=60)
     job_max_attempts: int = Field(default=3, ge=1, le=10)

@@ -71,6 +71,8 @@ class State:
     sink: list[dict[str, Any]] = field(default_factory=list)
     counter: int = 10000
     calls: dict[str, int] = field(default_factory=dict)
+    # W3C traceparent headers received (Phase 8: proves NexusAI propagates its traces).
+    traceparents: list[str] = field(default_factory=list)
 
 
 state = State()
@@ -78,6 +80,13 @@ state = State()
 webhook_transport: httpx.AsyncBaseTransport | None = None
 
 app = FastAPI(title="NexusAI mock enterprise services", docs_url="/docs")
+
+
+@app.middleware("http")
+async def record_traceparent(request: Request, call_next):  # type: ignore[no-untyped-def]
+    if tp := request.headers.get("traceparent"):
+        state.traceparents.append(tp)
+    return await call_next(request)
 
 
 def reset() -> None:

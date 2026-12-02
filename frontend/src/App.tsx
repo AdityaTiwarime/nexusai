@@ -13,6 +13,7 @@ import { DocumentDetailPage } from "./pages/DocumentDetailPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { ObservabilityPage } from "./pages/ObservabilityPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { SearchPage } from "./pages/SearchPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -41,6 +42,7 @@ export function App() {
               <Route path="approvals" element={<ApprovalsPage />} />
               <Route path="integrations" element={<IntegrationsPage />} />
               <Route path="events" element={<EventsPage />} />
+              <Route path="observability" element={<ObservabilityPage />} />
             </Route>
             <Route element={<RequireAuth roles={["org_admin"]} />}>
               <Route path="audit-logs" element={<AuditLogsPage />} />
