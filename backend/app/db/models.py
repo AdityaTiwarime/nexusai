@@ -4,6 +4,12 @@ from app.modules.agents.models import AgentRun, ApprovalRequest, OutboxMessage, 
 from app.modules.audit.models import AuditLog
 from app.modules.auth.models import Organization, RefreshToken, User
 from app.modules.documents.models import Document, DocumentChunk, DocumentVersion, IngestionJob
+from app.modules.events.models import (
+    DomainEvent,
+    EventConsumption,
+    EventDailyCount,
+    WebhookSubscription,
+)
 from app.modules.integrations.models import Integration, IntegrationCall, WebhookEvent
 from app.modules.rag.models import Conversation, Message
 
@@ -17,6 +23,9 @@ __all__ = [
     "Document",
     "DocumentChunk",
     "DocumentVersion",
+    "DomainEvent",
+    "EventConsumption",
+    "EventDailyCount",
     "IngestionJob",
     "Integration",
     "IntegrationCall",
@@ -24,5 +33,6 @@ __all__ = [
     "Organization",
     "RefreshToken",
     "User",
+    "WebhookSubscription",
     "WebhookEvent",
 ]

@@ -67,6 +67,8 @@ class State:
     faults: dict[str, Fault] = field(default_factory=dict)
     webhooks: list[dict[str, str]] = field(default_factory=list)
     webhook_deliveries: list[dict[str, Any]] = field(default_factory=list)
+    # Outbound webhooks from NexusAI (Phase 7) received by the sink endpoint.
+    sink: list[dict[str, Any]] = field(default_factory=list)
     counter: int = 10000
     calls: dict[str, int] = field(default_factory=dict)
 
@@ -132,8 +134,28 @@ async def inspect() -> dict[str, Any]:
         "incidents": list(state.incidents.values()),
         "sent_mail": state.sent_mail,
         "webhook_deliveries": state.webhook_deliveries,
+        "sink": state.sink,
         "calls": state.calls,
     }
+
+
+@app.post("/_mock/sink/{name}")
+async def webhook_sink(name: str, request: Request) -> dict[str, str]:
+    """A customer's webhook endpoint: records what NexusAI sends (fault service: "sink")."""
+    await apply_fault("sink")
+    body = await request.body()
+    state.sink.append(
+        {
+            "name": name,
+            "body": body.decode(),
+            "headers": {
+                k.lower(): v
+                for k, v in request.headers.items()
+                if k.lower().startswith("x-nexusai-")
+            },
+        }
+    )
+    return {"status": "received"}
 
 
 @app.get("/health")

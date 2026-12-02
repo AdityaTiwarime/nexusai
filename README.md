@@ -4,7 +4,7 @@
 
 **Enterprise Intelligence & Autonomous Workflow Platform.** A portfolio implementation of the kind of system a Forward Deployed Engineer builds: it connects scattered company knowledge, business applications and workflows into one secure, AI-powered platform with cited answers, approval-gated AI agents and full observability.
 
-> **Status: Phases 1–6 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; cloud deployment and security hardening). Phases 7–9 (events, observability, incident investigation) are next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
+> **Status: Phases 1–7 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; cloud deployment and security hardening). Phases 8–9 (observability, incident investigation) are next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
 
 | Integrations: health and call log | Agent run across ServiceNow, Salesforce and email |
 |---|---|
@@ -237,6 +237,11 @@ Interactive docs: http://localhost:8000/docs (disabled in production).
 | POST | `/api/v1/integrations/{id}/test`, `/rotate-webhook-secret` | org admin | Health check; new webhook secret (shown once) |
 | GET | `/api/v1/integrations/{id}/calls` | manager, org admin | Recent calls: operation, outcome, status, attempts, latency |
 | POST | `/api/v1/webhooks/servicenow/{id}` | signed by ServiceNow | Incident updates (HMAC + timestamp verified, de-duplicated) |
+| GET | `/api/v1/events`, `/events/types` | manager, org admin | Event log (filter by `type`); event types with schema versions |
+| GET | `/api/v1/events/status`, `/events/stats` | manager, org admin | Pipeline health (outbox backlog, retrying, dead letters, consumer groups); daily counts |
+| GET | `/api/v1/events/failures` | manager, org admin | Retrying and dead-lettered deliveries with the last error |
+| POST | `/api/v1/events/failures/replay` | org admin | Replay a dead letter (audited) |
+| GET / POST / PATCH / DELETE | `/api/v1/events/subscriptions` | view: manager; change: org admin | Signed outbound webhooks per event type (secret shown once) |
 
 **Creating the platform super admin** (there is deliberately no API for this):
 

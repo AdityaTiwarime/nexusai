@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+from redis.asyncio import Redis
+
 import app.db.models  # noqa: F401  (registers all ORM models)
 from app import __version__
 from app.core.config import Settings, get_settings
@@ -25,6 +27,7 @@ from app.core.logging import configure_logging
 from app.db.session import Database
 from app.llm.embeddings import build_embedder
 from app.modules.documents.storage import LocalStorage
+from app.modules.events.processor import EventProcessor
 from app.worker.ingestion import Ingestor
 
 logger = logging.getLogger("nexusai.worker")
@@ -39,6 +42,28 @@ async def _heartbeat(path: Path, stop: asyncio.Event) -> None:
             await asyncio.wait_for(stop.wait(), HEARTBEAT_SECONDS)
 
 
+async def _events_loop(processor: EventProcessor, settings: Settings, stop: asyncio.Event) -> None:
+    """Relay the outbox, feed the consumer groups and run due retries.
+
+    Runs beside document ingestion, so a long document doesn't delay events. Errors
+    (Redis or the database briefly down) are logged and retried; events wait safely
+    in the outbox meanwhile.
+    """
+    groups_ready = False
+    while not stop.is_set():
+        busy = False
+        try:
+            if not groups_ready:
+                await processor.ensure_groups()
+                groups_ready = True
+            busy = await processor.run_once()
+        except Exception:
+            logger.exception("event loop error")
+        if not busy:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), settings.worker_poll_seconds)
+
+
 async def run(settings: Settings) -> None:
     db = Database(settings)
     embedder = build_embedder(settings)
@@ -50,6 +75,14 @@ async def run(settings: Settings) -> None:
             loop.add_signal_handler(sig, stop.set)
 
     heartbeat = asyncio.create_task(_heartbeat(Path(settings.worker_heartbeat_file), stop))
+    event_redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    events = (
+        asyncio.create_task(
+            _events_loop(EventProcessor(db.session_factory, event_redis, settings), settings, stop)
+        )
+        if settings.events_enabled
+        else None
+    )
     logger.info(
         "worker started",
         extra={
@@ -71,6 +104,9 @@ async def run(settings: Settings) -> None:
     finally:
         stop.set()
         await heartbeat
+        if events is not None:
+            await events
+        await event_redis.aclose()
         if hasattr(embedder, "aclose"):
             await embedder.aclose()
         await db.dispose()

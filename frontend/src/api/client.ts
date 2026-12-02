@@ -435,6 +435,55 @@ export interface IntegrationCall {
   created_at: string;
 }
 
+export interface DomainEvent {
+  id: string;
+  type: string;
+  version: number;
+  payload: Record<string, unknown>;
+  occurred_at: string;
+  published_at: string | null;
+}
+
+export interface PipelineStatus {
+  unpublished: number;
+  oldest_unpublished_seconds: number | null;
+  retrying: number;
+  dead: number;
+  redis: "ok" | "error";
+  stream_length: number | null;
+  groups: { name: string; pending: number; lag: number | null }[];
+}
+
+export interface EventDailyCount {
+  day: string;
+  type: string;
+  count: number;
+}
+
+export interface EventFailure {
+  consumer: string;
+  consumer_label: string;
+  event_id: string;
+  event_type: string;
+  status: "dead" | "retrying";
+  attempts: number;
+  next_attempt_at: string | null;
+  last_error: string | null;
+  updated_at: string;
+}
+
+export interface WebhookSubscription {
+  id: string;
+  name: string;
+  url: string;
+  event_types: string[];
+  status: "active" | "disabled";
+  last_delivery_at: string | null;
+  last_delivery_status: string | null;
+  created_at: string;
+  secret?: string | null;
+}
+
 // --- endpoints ---------------------------------------------------------------------
 
 const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
@@ -537,6 +586,20 @@ export const api = {
   rotateWebhookSecret: (id: string) =>
     request<Integration>(`/integrations/${id}/rotate-webhook-secret`, { method: "POST" }),
   integrationCalls: (id: string) => request<IntegrationCall[]>(`/integrations/${id}/calls`),
+
+  eventTypes: () => request<Record<string, number>>("/events/types"),
+  listEvents: (type?: string) => request<DomainEvent[]>(`/events${type ? `?type=${encodeURIComponent(type)}` : ""}`),
+  eventStatus: () => request<PipelineStatus>("/events/status"),
+  eventStats: (days = 7) => request<EventDailyCount[]>(`/events/stats?days=${days}`),
+  eventFailures: () => request<EventFailure[]>("/events/failures"),
+  replayEvent: (consumer: string, eventId: string) =>
+    request<{ status: string }>("/events/failures/replay", json({ consumer, event_id: eventId })),
+  listSubscriptions: () => request<WebhookSubscription[]>("/events/subscriptions"),
+  createSubscription: (input: { name: string; url: string; event_types: string[] }) =>
+    request<WebhookSubscription>("/events/subscriptions", json(input)),
+  updateSubscription: (id: string, status: "active" | "disabled") =>
+    request<WebhookSubscription>(`/events/subscriptions/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  deleteSubscription: (id: string) => request<void>(`/events/subscriptions/${id}`, { method: "DELETE" }),
 
   downloadDocument: (id: string, version: DocumentVersion) =>
     download(`/documents/${id}/download?version=${version.version}`, version.original_filename),

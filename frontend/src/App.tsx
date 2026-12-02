@@ -7,6 +7,7 @@ import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { ChatPage } from "./pages/ChatPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { EventsPage } from "./pages/EventsPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { DocumentDetailPage } from "./pages/DocumentDetailPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
@@ -39,6 +40,7 @@ export function App() {
               <Route path="users" element={<UsersPage />} />
               <Route path="approvals" element={<ApprovalsPage />} />
               <Route path="integrations" element={<IntegrationsPage />} />
+              <Route path="events" element={<EventsPage />} />
             </Route>
             <Route element={<RequireAuth roles={["org_admin"]} />}>
               <Route path="audit-logs" element={<AuditLogsPage />} />

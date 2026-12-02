@@ -27,7 +27,7 @@ flowchart TB
     subgraph Data
         PG[(PostgreSQL + pgvector)]
         REDIS[(Redis<br/>rate limits · cache)]
-        KAFKA[(Kafka<br/>domain event log)]
+        KAFKA[(Redis Streams<br/>domain events, fed by the outbox)]
     end
 
     subgraph External

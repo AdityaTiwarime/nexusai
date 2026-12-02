@@ -108,7 +108,8 @@ All business tables carry `organization_id` (tenant key) and are queried through
 | tickets / outbox_messages | records created by approved actions, unique per (run, step) | Phase 5 ✅ |
 | integrations | kind, base_url, config JSONB, secrets **encrypted**, webhook secret (encrypted), status, health | Phase 6 ✅ |
 | integration_calls / webhook_events | call log (outcome, attempts, latency); received webhooks (unique event id) | Phase 6 ✅ |
-| system_events | id, event_type, idempotency_key (unique), payload JSONB, status | Phase 7 |
+| events / event_consumptions | outbox + event log (type, version, payload JSONB, published_at); per-consumer status, attempts, dead letters. See `events-design.md` | Phase 7 ✅ |
+| event_daily_counts / webhook_subscriptions | daily activity per type; outbound webhook endpoints (secret encrypted) | Phase 7 ✅ |
 | incidents | id, organization_id, title, timeline JSONB, evidence JSONB, hypotheses JSONB | Phase 9 |
 
 Key decisions:
@@ -131,7 +132,7 @@ Key decisions:
 | 4. RAG engine | Hybrid retrieval, permission filtering, reranking, citations, "no evidence" handling, conversations | LLM provider interface, embeddings |
 | 5. Agents + approvals | LangGraph state machine, safe tools, human-in-the-loop approvals | LangGraph |
 | 6. Integrations | Connector framework, mock Salesforce/ServiceNow/Graph, webhooks, retries, rate limits | httpx, HMAC webhook verification |
-| 7. Events | Event schemas, idempotency, retries, dead-letter handling | Kafka (where justified) |
+| 7. Events | Event schemas, idempotency, retries, dead-letter handling | Transactional outbox, Redis Streams consumer groups (Kafka not justified at this scale) |
 | 8. Observability | Traces, metrics, AI metrics (tokens, cost, latency), dashboards | OpenTelemetry, Prometheus, Grafana |
 | 9. Incident investigation | Evidence gathering, timeline, hypotheses, runbook retrieval, approval-gated remediation | builds on 4, 5, 8 |
 | 10. Enterprise UI + hardening | **Part 1 done:** AWS Terraform, production stack with HTTPS, CI/CD with rollback, Kubernetes, security scans, threat model. **Part 2:** email verification, password reset, MFA/SSO, malware scanning, load tests, remaining pages, interview pack | Terraform/OpenTofu, Caddy, Kubernetes (Kustomize, kind), Checkov, Trivy, OWASP ZAP; later Locust |
@@ -212,7 +213,10 @@ On your machine:
 | Security scans: Trivy, OWASP ZAP baseline, Checkov, shellcheck | ✅ In CI (Phase 10) |
 | Threat model (STRIDE) | ✅ `docs/threat-model.md` (Phase 10) |
 | Email verification, password reset, SSO/MFA | ⏳ Not built yet (Phase 10, part 2) |
-| Everything else | ⏳ Planned (Phases 7–9, Phase 10 part 2) |
+| Domain events: versioned schemas, transactional outbox, Redis Streams consumer groups | ✅ Implemented (Phase 7) |
+| Exactly-once effects, retries with backoff, dead letters with replay, crash recovery | ✅ Implemented (Phase 7) |
+| Signed outbound webhooks (subscriptions per event type) and Events page | ✅ Implemented (Phase 7). Delivered to the mock receiver only |
+| Everything else | ⏳ Planned (Phases 8–9, Phase 10 part 2) |
 
 ## 9. Feature verification matrix
 
@@ -228,6 +232,7 @@ Filled in only from real test runs and evidence. See `docs/testing.md`.
 | Authentication (JWT + refresh rotation) | Yes | Yes | `backend/tests/test_auth.py`, `frontend/src/test/auth.test.tsx` |
 | RBAC / tenant isolation | Yes | Yes | `backend/tests/test_rbac_and_tenancy.py` |
 | Audit logging | Yes | Yes | `backend/tests/test_rbac_and_tenancy.py`, `test_auth.py` |
+| Reliable events (outbox, dedupe, retries, dead letters, replay, webhooks) | Yes | Yes (real PostgreSQL + Redis) | `backend/tests/test_events.py`, `frontend/src/test/events.test.tsx` |
 | Enterprise connectors (mock systems) | Yes | Yes | `backend/tests/test_integrations.py`, `test_connectors.py`, `frontend/src/test/integrations.test.tsx`, `scripts/smoke_test.py` |
 | Observability | No | No | — |
 | Incident investigation | No | No | — |

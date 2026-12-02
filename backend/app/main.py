@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from redis.asyncio import Redis
 
 import app.db.models  # noqa: F401  (registers all ORM models before first use)
 from app import __version__
@@ -22,6 +23,7 @@ from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.documents.router import router as documents_router
 from app.modules.documents.storage import LocalStorage
+from app.modules.events.router import router as events_router
 from app.modules.integrations.router import router as integrations_router
 from app.modules.integrations.runtime import IntegrationRuntime
 from app.modules.organizations.router import router as organizations_router
@@ -46,11 +48,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.answerer = build_answerer(settings)
         app.state.planner = build_planner(settings)
         app.state.integrations = IntegrationRuntime(settings, app.state.db.session_factory)
+        # Read-only use by the Events API (pipeline status); connects lazily.
+        app.state.event_redis = Redis.from_url(
+            settings.redis_url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2
+        )
         logger.info("startup", extra={"environment": settings.environment, "version": __version__})
         try:
             yield
         finally:
             await app.state.rate_limiter.aclose()
+            await app.state.event_redis.aclose()
             for client in (app.state.embedder, app.state.answerer, app.state.planner):
                 if hasattr(client, "aclose"):
                     await client.aclose()
@@ -90,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         rag_router,
         agents_router,
         integrations_router,
+        events_router,
     )
     for router in routers:
         app.include_router(router, prefix=settings.api_prefix)

@@ -39,6 +39,7 @@ from app.modules.documents.models import (
 )
 from app.modules.documents.parsing import ParseError, parse_document
 from app.modules.documents.storage import Storage
+from app.modules.events.service import emit
 
 logger = logging.getLogger("nexusai.worker")
 
@@ -217,6 +218,18 @@ class Ingestor:
             document.doc_metadata = {**parsed.metadata, "characters": parsed.text_length}
             document.processed_at = datetime.now(UTC)
             document.error = None
+            emit(
+                session,
+                organization_id=document.organization_id,
+                type="document.processed",
+                payload={
+                    "document_id": document.id,
+                    "title": document.title,
+                    "version": version.version,
+                    "status": "ready",
+                    "chunk_count": len(chunks),
+                },
+            )
             job_row = await session.get(IngestionJob, job.id)
             if job_row is not None:
                 job_row.status = JobStatus.DONE
@@ -260,4 +273,16 @@ class Ingestor:
                 else:
                     document.status = DocumentStatus.FAILED
                     document.error = user_error[:500]
+                    emit(
+                        session,
+                        organization_id=document.organization_id,
+                        type="document.processed",
+                        payload={
+                            "document_id": document.id,
+                            "title": document.title,
+                            "version": version.version,
+                            "status": "failed",
+                            "error": document.error,
+                        },
+                    )
             await session.commit()

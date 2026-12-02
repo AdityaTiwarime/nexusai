@@ -12,7 +12,7 @@ from app.db.schema_check import (
 )
 from tests.conftest import TEST_DATABASE_URL
 
-HEAD = "0006"
+HEAD = migration_scripts().get_current_head()
 
 
 @pytest.fixture

@@ -31,6 +31,7 @@ from app.modules.audit import service as audit
 from app.modules.auth.deps import require_roles
 from app.modules.auth.models import User
 from app.modules.auth.roles import Role
+from app.modules.events.service import emit
 from app.modules.integrations.connectors import ConnectorError, check_base_url
 from app.modules.integrations.models import Integration, IntegrationCall, WebhookEvent
 from app.modules.integrations.runtime import KIND_LABELS, SCHEMAS, IntegrationRuntime
@@ -460,6 +461,17 @@ async def servicenow_webhook(
         if ticket is not None and incident.get("state"):
             ticket.status = str(incident["state"])[:16]
             updated = ticket.id
+            emit(
+                session,
+                organization_id=integration.organization_id,
+                type="ticket.status_changed",
+                payload={
+                    "ticket_id": ticket.id,
+                    "ticket_number": f"TCK-{ticket.number}",
+                    "status": ticket.status,
+                    "source": "servicenow",
+                },
+            )
     audit.record(
         session,
         action="integration.webhook_received",

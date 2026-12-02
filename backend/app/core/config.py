@@ -120,6 +120,18 @@ class Settings(BaseSettings):
     # Base URL other systems use to reach this API (for webhook URLs).
     public_api_url: str = "http://localhost:8000"
 
+    # --- Events (Phase 7) ---
+    # Domain events are written to a PostgreSQL outbox in the same transaction as the
+    # change, relayed to a Redis stream, and handled by consumer groups.
+    events_enabled: bool = True
+    event_stream_key: str = "nexusai:events"
+    event_stream_maxlen: int = Field(default=100_000, ge=1000)  # approximate trimming
+    event_max_attempts: int = Field(default=5, ge=1, le=20)  # then dead-lettered
+    event_retry_base_seconds: float = Field(default=10.0, ge=0)  # 10 s, 20 s, 40 s, ...
+    event_claim_idle_seconds: int = Field(default=60, ge=0)  # reclaim from crashed consumers
+    event_batch_size: int = Field(default=50, ge=1, le=500)
+    webhook_delivery_timeout_seconds: float = Field(default=5, gt=0, le=30)
+
     # --- Background worker ---
     worker_poll_seconds: float = Field(default=1.0, gt=0, le=60)
     job_max_attempts: int = Field(default=3, ge=1, le=10)

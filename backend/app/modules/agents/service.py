@@ -25,6 +25,7 @@ from app.modules.agents.planner import Planner
 from app.modules.audit import service as audit
 from app.modules.auth.models import User
 from app.modules.auth.roles import Role
+from app.modules.events.service import emit
 from app.modules.integrations.runtime import IntegrationRuntime
 
 APPROVER_ROLES = {Role.ORG_ADMIN.value, Role.MANAGER.value}
@@ -125,6 +126,20 @@ async def start_run(
             target_id=approval.id,
             details={"run_id": str(run.id), "actions": [a["tool"] for a in approval.actions]},
         )
+        emit(
+            session,
+            organization_id=user.organization_id,
+            type="approval.requested",
+            payload={
+                "approval_id": approval.id,
+                "run_id": run.id,
+                "requested_by": user.id,
+                "actions": [a["tool"] for a in approval.actions],
+                "expires_at": approval.expires_at,
+            },
+        )
+    elif run.status in (RunStatus.COMPLETED, RunStatus.FAILED):
+        _run_finished(session, run)
     await session.commit()
     await session.refresh(run)
     return run
@@ -224,6 +239,17 @@ async def decide(
         target_id=approval.id,
         details={"run_id": str(run.id), "comment": (comment or "").strip() or None},
     )
+    emit(
+        session,
+        organization_id=user.organization_id,
+        type="approval.decided",
+        payload={
+            "approval_id": approval.id,
+            "run_id": run.id,
+            "decision": "approved" if approve else "rejected",
+            "decided_by": user.id,
+        },
+    )
     if not approve:
         run.status = RunStatus.REJECTED
         run.completed_at = now
@@ -234,6 +260,7 @@ async def decide(
             for s in run.steps
         ]
         run.summary = "Rejected" + (f": {comment.strip()}" if comment and comment.strip() else ".")
+        _run_finished(session, run)
         await session.commit()
         await session.refresh(run)
         return run
@@ -265,6 +292,7 @@ async def execute(
     requester = await session.get(User, run.requested_by) if run.requested_by else None
     hub = integrations.for_org(session, run.organization_id) if integrations else None
     deps = Deps(session, requester or actor, settings, embedder, run.id, integrations=hub)
+    done_before = {s["index"] for s in run.steps if s["status"] == StepStatus.DONE}
     state = await EXECUTE_GRAPH.ainvoke(
         {"request": run.request, "steps": run.steps}, config={"configurable": {"deps": deps}}
     )
@@ -292,9 +320,33 @@ async def execute(
                     "error": step.get("error"),
                 },
             )
+        newly_done = step["status"] == StepStatus.DONE and step["index"] not in done_before
+        if step["tool"] == "create_ticket" and newly_done:
+            result = step.get("result") or {}
+            emit(
+                session,
+                organization_id=run.organization_id,
+                type="ticket.created",
+                payload={
+                    "run_id": run.id,
+                    "ticket_number": result.get("ticket_number", ""),
+                    "priority": result.get("priority"),
+                    "external_number": result.get("external_number"),
+                },
+            )
+    _run_finished(session, run)
     await session.commit()
     await session.refresh(run)
     return run
+
+
+def _run_finished(session: AsyncSession, run: AgentRun) -> None:
+    emit(
+        session,
+        organization_id=run.organization_id,
+        type="agent_run.finished",
+        payload={"run_id": run.id, "status": run.status, "summary": run.summary},
+    )
 
 
 async def retry(
