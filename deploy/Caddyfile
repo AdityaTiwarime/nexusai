@@ -3,10 +3,18 @@
 # With NEXUS_DOMAIN=localhost (CI), it uses its own local certificate authority.
 {
 	email {$ACME_EMAIL}
+	# Clients that send no SNI (Java, e.g. OWASP ZAP, for "localhost") still get this site's certificate.
+	default_sni {$NEXUS_DOMAIN}
 }
 
 {$NEXUS_DOMAIN} {
 	encode zstd gzip
+
+	# Declaring a TLS policy makes Caddy create a connection policy, which is what
+	# applies default_sni (and keeps TLS 1.2 as the minimum).
+	tls {
+		protocols tls1.2 tls1.3
+	}
 
 	header {
 		# Browsers only use HTTPS for this site from now on (one year).
