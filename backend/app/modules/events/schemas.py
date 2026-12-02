@@ -61,6 +61,20 @@ class TicketStatusChanged(_Payload):
     source: Literal["servicenow"]
 
 
+class IncidentOpened(_Payload):
+    incident_id: uuid.UUID
+    title: str
+    severity: Literal["low", "medium", "high"]
+    evidence_count: int
+    hypothesis_count: int
+
+
+class IncidentResolved(_Payload):
+    incident_id: uuid.UUID
+    title: str
+    resolved_by: uuid.UUID
+
+
 # type -> (current version, schema)
 EVENT_TYPES: dict[str, tuple[int, type[_Payload]]] = {
     "document.processed": (1, DocumentProcessed),
@@ -69,6 +83,8 @@ EVENT_TYPES: dict[str, tuple[int, type[_Payload]]] = {
     "agent_run.finished": (1, AgentRunFinished),
     "ticket.created": (1, TicketCreated),
     "ticket.status_changed": (1, TicketStatusChanged),
+    "incident.opened": (1, IncidentOpened),
+    "incident.resolved": (1, IncidentResolved),
 }
 
 

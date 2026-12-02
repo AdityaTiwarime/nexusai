@@ -10,6 +10,7 @@ from app.modules.events.models import (
     EventDailyCount,
     WebhookSubscription,
 )
+from app.modules.incidents.models import Incident
 from app.modules.integrations.models import Integration, IntegrationCall, WebhookEvent
 from app.modules.rag.models import Conversation, Message
 
@@ -26,6 +27,7 @@ __all__ = [
     "DomainEvent",
     "EventConsumption",
     "EventDailyCount",
+    "Incident",
     "IngestionJob",
     "Integration",
     "IntegrationCall",

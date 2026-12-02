@@ -26,7 +26,7 @@ const NAV: NavItem[] = [
   { label: "Users", to: "/users", roles: ["org_admin", "manager"] },
   { label: "Audit Logs", to: "/audit-logs", roles: ["org_admin"] },
   { label: "Observability", to: "/observability", roles: ["org_admin", "manager"] },
-  { label: "Incidents", phase: 9 },
+  { label: "Incidents", to: "/incidents", roles: ["org_admin", "manager"] },
 ];
 
 export function Layout() {

@@ -28,6 +28,8 @@ Payloads are validated against a strict schema (unknown fields rejected) when th
 | `agent_run.finished` | 1 | A run completes, fails or is rejected |
 | `ticket.created` | 1 | An approved action creates a ticket |
 | `ticket.status_changed` | 1 | A signed ServiceNow webhook updates a ticket |
+| `incident.opened` | 1 | A manager opens an incident (Phase 9) |
+| `incident.resolved` | 1 | An incident is resolved (Phase 9) |
 
 ## Guarantees and how they are achieved
 

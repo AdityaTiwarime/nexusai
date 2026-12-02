@@ -219,7 +219,10 @@ On your machine:
 | Traces across API, worker, events and connectors; trace IDs in responses and logs | ✅ Implemented (Phase 8) |
 | Prometheus metrics (HTTP, RAG, LLM tokens and estimated cost, agents, connectors, ingestion, events), 12 alert rules, Grafana dashboard | ✅ Implemented (Phase 8); alert routing (Alertmanager) not configured |
 | Observability page (per-organization AI and pipeline health) | ✅ Implemented (Phase 8) |
-| Everything else | ⏳ Planned (Phase 9, Phase 10 part 2) |
+| Incident investigation: evidence from own records, cited timeline, hypotheses kept apart and required to cite evidence | ✅ Implemented (Phase 9). Tested with synthetic telemetry and a live run against the mock ServiceNow |
+| Incident analyzers: offline correlation rules (default) and LLM with citation validation and rule fallback | ✅ Implemented (Phase 9). LLM analyzer tested against a mocked API only |
+| Runbook retrieval and approval-gated remediation ticket | ✅ Implemented (Phase 9) |
+| Everything else | ⏳ Planned (Phase 10 part 2) |
 
 ## 9. Feature verification matrix
 
@@ -238,7 +241,7 @@ Filled in only from real test runs and evidence. See `docs/testing.md`.
 | Reliable events (outbox, dedupe, retries, dead letters, replay, webhooks) | Yes | Yes (real PostgreSQL + Redis) | `backend/tests/test_events.py`, `frontend/src/test/events.test.tsx` |
 | Enterprise connectors (mock systems) | Yes | Yes | `backend/tests/test_integrations.py`, `test_connectors.py`, `frontend/src/test/integrations.test.tsx`, `scripts/smoke_test.py` |
 | Observability (traces across API/worker/connectors, metrics, alerts, AI cost) | Yes | Yes (tests + a live run with real Jaeger and Prometheus) | `backend/tests/test_observability.py`, `frontend/src/test/observability.test.tsx`, `infra/prometheus/alerts.test.yml`, `docs/observability.md` |
-| Incident investigation | No | No | — |
+| Incident investigation | Yes | Yes (synthetic telemetry + a live run against the mock ServiceNow) | `backend/tests/test_incidents.py`, `frontend/src/test/incidents.test.tsx`, `docs/incidents-design.md` |
 | Docker deployment | Yes | Yes (CI builds all images, checks health, and runs an upload → worker → chunks smoke test) | `.github/workflows/ci.yml` (docker job), `scripts/smoke_test.py` |
 | Production stack (HTTPS, headers, rollback) | Yes | Yes (CI: deploy.sh, smoke test over HTTPS, forced rollback, ZAP, Trivy; locally with Caddy + nginx) | `ci.yml` (production-stack job), `deploy/tests`, `docs/testing.md` |
 | AWS infrastructure (Terraform) | Yes | Partly (mocked providers + Checkov; never applied) | `infra/terraform/aws/tests`, `ci.yml` (infra job) |

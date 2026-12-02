@@ -25,6 +25,8 @@ from app.modules.auth.router import router as auth_router
 from app.modules.documents.router import router as documents_router
 from app.modules.documents.storage import LocalStorage
 from app.modules.events.router import router as events_router
+from app.modules.incidents.analysis import build_analyzer
+from app.modules.incidents.router import router as incidents_router
 from app.modules.integrations.router import router as integrations_router
 from app.modules.integrations.runtime import IntegrationRuntime
 from app.modules.observability.router import router as observability_router
@@ -56,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embedder = build_embedder(settings)  # embeds search queries
         app.state.answerer = build_answerer(settings)
         app.state.planner = build_planner(settings)
+        app.state.incident_analyzer = build_analyzer(settings)
         app.state.integrations = IntegrationRuntime(settings, app.state.db.session_factory)
         # Read-only use by the Events API (pipeline status); connects lazily.
         app.state.event_redis = Redis.from_url(
@@ -67,7 +70,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await app.state.rate_limiter.aclose()
             await app.state.event_redis.aclose()
-            for client in (app.state.embedder, app.state.answerer, app.state.planner):
+            for client in (
+                app.state.embedder,
+                app.state.answerer,
+                app.state.planner,
+                app.state.incident_analyzer,
+            ):
                 if hasattr(client, "aclose"):
                     await client.aclose()
             await app.state.db.dispose()
@@ -111,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         integrations_router,
         events_router,
         observability_router,
+        incidents_router,
     )
     for router in routers:
         app.include_router(router, prefix=settings.api_prefix)

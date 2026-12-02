@@ -30,7 +30,7 @@ flowchart LR
 - Outbound calls (connectors, webhooks) send a `traceparent` header, so the other system can join the trace too.
 - Database queries become child spans with placeholders only, never bound values (no document text or emails in traces).
 
-Spans recorded: one server span per request (named by route template), `rag.retrieve`, `rag.answer`, `llm.chat` (model, tokens, estimated cost), `agent.plan`, `agent.execute`, `agent.tool.<tool>`, `connector.<kind>.<operation>` (attempts, outcome), `ingestion.job`, `event.<consumer> <type>`, plus database and HTTP client spans.
+Spans recorded: one server span per request (named by route template), `rag.retrieve`, `rag.answer`, `llm.chat` (model, tokens, estimated cost), `agent.plan`, `agent.execute`, `agent.tool.<tool>`, `connector.<kind>.<operation>` (attempts, outcome), `ingestion.job`, `event.<consumer> <type>`, `incident.investigate`, plus database and HTTP client spans.
 
 ## Metrics
 
@@ -41,7 +41,7 @@ Label values are bounded on purpose: route **templates** (never raw paths with I
 | `nexus_http_requests_total`, `nexus_http_request_duration_seconds` | method, route, status | Traffic, errors, latency |
 | `nexus_rag_questions_total` | outcome (answered, no_evidence) | Answer rate |
 | `nexus_rag_stage_duration_seconds` | stage (retrieve, answer) | Where AI Chat spends time |
-| `nexus_llm_requests_total`, `nexus_llm_request_duration_seconds` | model, purpose (answer, plan), outcome | Provider reliability and latency |
+| `nexus_llm_requests_total`, `nexus_llm_request_duration_seconds` | model, purpose (answer, plan, incident), outcome | Provider reliability and latency |
 | `nexus_llm_tokens_total`, `nexus_llm_cost_usd_total` | model, direction | Usage and **estimated** spend |
 | `nexus_agent_runs_total`, `nexus_agent_steps_total`, `nexus_approvals_total` | status, tool, outcome, decision | Agent outcomes |
 | `nexus_connector_calls_total`, `nexus_connector_call_duration_seconds` | kind, operation, outcome | External system health |
@@ -78,6 +78,10 @@ docker compose --profile observability up --build
 - `/metrics` is not routed by the public proxy (nginx only forwards `/api`), so only Prometheus on the internal network reaches it. Set `NEXUS_METRICS_TOKEN` to also require a Bearer token. The worker's metrics port is internal only.
 - Traces never include request bodies, SQL parameters, secrets or tokens. Request IDs, route templates, document IDs and model names are included.
 - Grafana's default `admin/admin` is for local use; set `GRAFANA_ADMIN_PASSWORD` anywhere else.
+
+## From signals to investigations
+
+The Incidents page (Phase 9) uses the records behind these signals (connector call log, deliveries, jobs, runs, answers, audit log) as evidence for an investigation. See [`incidents-design.md`](incidents-design.md).
 
 ## Honest limits
 

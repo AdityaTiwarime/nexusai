@@ -82,7 +82,7 @@ flowchart TB
 | Event layer | Event schemas, validation, idempotent consumers, retries, dead-letter queue | 7 |
 | Audit & analytics | Append-only audit log of security-relevant and AI actions | 2+ |
 | Observability | OTel traces and metrics (app, AI, infra), Grafana dashboards | 8 |
-| Incident investigation | Gathers traces/logs/metrics, builds a timeline, separates evidence from AI hypotheses, retrieves runbooks | 9 |
+| Incident investigation | Gathers evidence from NexusAI's own records (connector calls, health checks, deliveries, jobs, agent runs, chat answers, audit log), builds a cited timeline, keeps hypotheses apart (each must cite evidence), retrieves runbooks, proposes an approval-gated ticket | 9 ✅ |
 
 ## Document ingestion flow (Phase 3)
 

@@ -484,6 +484,96 @@ export interface WebhookSubscription {
   secret?: string | null;
 }
 
+export interface IncidentEvidence {
+  id: string;
+  kind: string;
+  source: string;
+  summary: string;
+  first_at: string;
+  last_at: string;
+  count: number;
+  attributes: Record<string, unknown>;
+  refs: { type: string; id: string }[];
+}
+
+export interface IncidentTimelineEntry {
+  at: string;
+  kind: string;
+  text: string;
+  evidence_id: string;
+}
+
+export interface IncidentHypothesis {
+  id: string;
+  statement: string;
+  confidence: "low" | "medium" | "high";
+  evidence_ids: string[];
+  next_checks: string[];
+  runbook_query: string;
+  generated_by: string;
+}
+
+export interface IncidentRunbook {
+  document_id: string;
+  document_title: string;
+  chunk_index: number;
+  page_start: number | null;
+  excerpt: string;
+  score: number;
+  for_hypotheses: string[];
+}
+
+export type Severity = "low" | "medium" | "high";
+
+export interface IncidentBrief {
+  id: string;
+  title: string;
+  severity: Severity;
+  status: "open" | "resolved";
+  window_start: string;
+  window_end: string;
+  evidence_count: number;
+  hypothesis_count: number;
+  top_hypothesis: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface Incident {
+  id: string;
+  title: string;
+  description: string | null;
+  severity: Severity;
+  status: "open" | "resolved";
+  window_start: string;
+  window_end: string;
+  analyzer: string;
+  investigated_at: string;
+  evidence: IncidentEvidence[];
+  timeline: IncidentTimelineEntry[];
+  hypotheses: IncidentHypothesis[];
+  runbooks: IncidentRunbook[];
+  remediation: {
+    run_id: string;
+    status: string;
+    approval_id: string | null;
+    approval_status: string | null;
+    summary: string | null;
+  } | null;
+  opened_by_email: string | null;
+  resolved_by_email: string | null;
+  resolved_at: string | null;
+  resolution: string | null;
+  created_at: string;
+}
+
+export interface IncidentInput {
+  title: string;
+  description?: string;
+  severity: Severity;
+  lookback_minutes: number;
+}
+
 export interface ObservabilitySummary {
   days: number;
   since: string;
@@ -637,6 +727,15 @@ export const api = {
   deleteSubscription: (id: string) => request<void>(`/events/subscriptions/${id}`, { method: "DELETE" }),
 
   observabilitySummary: (days = 7) => request<ObservabilitySummary>(`/observability/summary?days=${days}`),
+
+  listIncidents: () => request<IncidentBrief[]>("/incidents"),
+  getIncident: (id: string) => request<Incident>(`/incidents/${id}`),
+  openIncident: (input: IncidentInput) => request<Incident>("/incidents", json(input)),
+  reinvestigateIncident: (id: string) => request<Incident>(`/incidents/${id}/investigate`, { method: "POST" }),
+  proposeRemediation: (id: string, hypothesisIds?: string[]) =>
+    request<Incident>(`/incidents/${id}/remediation`, json(hypothesisIds?.length ? { hypothesis_ids: hypothesisIds } : {})),
+  resolveIncident: (id: string, resolution: string) =>
+    request<Incident>(`/incidents/${id}/resolve`, json({ resolution })),
 
   downloadDocument: (id: string, version: DocumentVersion) =>
     download(`/documents/${id}/download?version=${version.version}`, version.original_filename),

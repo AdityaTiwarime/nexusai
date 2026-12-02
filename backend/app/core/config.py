@@ -105,6 +105,13 @@ class Settings(BaseSettings):
     approval_ttl_hours: int = Field(default=24, ge=1, le=720)
     agent_rate_limit_per_user: int = Field(default=10, ge=1)  # new runs per minute
 
+    # --- Incident investigation (Phase 9) ---
+    # Who writes hypotheses: "rules" = offline correlation rules, "openai" = an LLM reads the
+    # evidence summaries. Either way every hypothesis must cite evidence that exists.
+    incident_analyzer: Literal["rules", "openai"] = "rules"
+    incident_max_window_hours: int = Field(default=168, ge=1, le=720)
+    incident_rate_limit_per_user: int = Field(default=10, ge=1)  # investigations per minute
+
     # --- Integrations (Phase 6) ---
     # Encrypts connector credentials at rest. Generate one with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -168,6 +175,7 @@ class Settings(BaseSettings):
             self.embedding_provider,
             self.answer_provider,
             self.agent_planner,
+            self.incident_analyzer,
         )
         if uses_openai and not self.openai_api_key:
             raise ValueError("NEXUS_OPENAI_API_KEY is required when an OpenAI provider is selected")

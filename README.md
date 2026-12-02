@@ -4,7 +4,7 @@
 
 **Enterprise Intelligence & Autonomous Workflow Platform.** A portfolio implementation of the kind of system a Forward Deployed Engineer builds: it connects scattered company knowledge, business applications and workflows into one secure, AI-powered platform with cited answers, approval-gated AI agents and full observability.
 
-> **Status: Phases 1–8 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; observability; cloud deployment and security hardening). Phase 9 (incident investigation) is next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
+> **Status: Phases 1–9 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; observability; incident investigation; cloud deployment and security hardening). Phase 10 part 2 (email verification, password reset, SSO/MFA) is next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
 
 | Integrations: health and call log | Agent run across ServiceNow, Salesforce and email |
 |---|---|
@@ -31,6 +31,13 @@ A 5,000-person company keeps knowledge in documents, a CRM, a ticketing system a
 All data is synthetic. No real customer data or credentials are used.
 
 ## What works today
+
+**Phase 9: incident investigation**
+
+- A manager describes a problem and picks a time window; NexusAI gathers **evidence from its own records** (failed connector calls with their HTTP status classes, failing health checks, webhook dead letters, document errors, failed agent runs, AI Chat no-evidence and latency, configuration changes) and builds a **timeline** where every entry cites its evidence.
+- **Hypotheses are kept apart from evidence**: each one has a confidence and must cite the evidence that supports it, or it is dropped. Offline correlation rules by default (e.g. "the credentials saved at 15:27 are probably wrong: calls were rejected with 401 right after"); an LLM analyzer is optional and is held to the same rule.
+- **Runbooks** are found in the organization's own documents through the normal permission-aware retrieval.
+- **Remediation needs a second person**: it is an agent run that creates a ticket (evidence as fact, hypotheses marked "not confirmed") and waits for approval; the proposer can't approve it. Details: [`docs/incidents-design.md`](docs/incidents-design.md).
 
 **Phase 8: observability**
 
@@ -256,6 +263,9 @@ Interactive docs: http://localhost:8000/docs (disabled in production).
 | POST | `/api/v1/events/failures/replay` | org admin | Replay a dead letter (audited) |
 | GET / POST / PATCH / DELETE | `/api/v1/events/subscriptions` | view: manager; change: org admin | Signed outbound webhooks per event type (secret shown once) |
 | GET | `/api/v1/observability/summary?days=7` | manager, org admin | Organization's AI Chat, agent, connector and processing health (1–90 days) |
+| POST | `/api/v1/incidents` | manager, org admin | Open and investigate an incident (title, severity, window) |
+| GET | `/api/v1/incidents`, `/api/v1/incidents/{id}` | manager, org admin | Incidents; evidence, timeline, hypotheses, runbooks, remediation status |
+| POST | `/api/v1/incidents/{id}/investigate`, `/remediation`, `/resolve` | manager, org admin | Re-investigate, propose the approval-gated ticket, resolve |
 | GET | `/metrics` | Prometheus (internal; optional Bearer token) | Prometheus metrics; not exposed through the public proxy |
 
 **Creating the platform super admin** (there is deliberately no API for this):
@@ -281,6 +291,7 @@ All backend settings are environment variables with the `NEXUS_` prefix, validat
 - [`docs/threat-model.md`](docs/threat-model.md): STRIDE threat model across all trust boundaries, residual risks
 - [`docs/events-design.md`](docs/events-design.md): outbox, Redis Streams, exactly-once effects, dead letters, signed webhooks
 - [`docs/observability.md`](docs/observability.md): traces across API and worker, metrics, alerts, dashboard, AI cost, honest limits
+- [`docs/incidents-design.md`](docs/incidents-design.md): evidence vs. hypotheses, analyzers, runbooks, approval-gated remediation, honest limits
 - [`docs/operations.md`](docs/operations.md): services, worker, queries, troubleshooting
 - [`docs/testing.md`](docs/testing.md): test strategy and actual results
 

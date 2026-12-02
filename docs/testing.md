@@ -49,9 +49,9 @@ npm run build
 
 ## Results (actual runs)
 
-Latest run: 2 Dec 2026 (Phase 8), Linux, Python 3.13, Node 22, PostgreSQL 16. GitHub Actions runs the same suites (plus the Docker stack, production stack and Kubernetes checks) on every push.
+Latest run: 2 Dec 2026 (Phase 9), Linux, Python 3.13, Node 22, PostgreSQL 16. GitHub Actions runs the same suites (plus the Docker stack, production stack and Kubernetes checks) on every push.
 
-### Backend: 279 passed
+### Backend: 297 passed
 
 Tracing is on for the whole suite (spans captured in memory), so every test also runs with the instrumentation active.
 
@@ -76,11 +76,12 @@ Tracing is on for the whole suite (spans captured in memory), so every test also
 | `test_connectors.py` | 16 | Host allowlist accepts listed hosts and subdomains and rejects look-alikes, internal addresses and `file://`; **timeouts are retried with exponential backoff and jitter**, then reported; **`Retry-After` is honoured but capped**; 4xx errors aren't retried; auth and idempotency headers are sent; redirects aren't followed; Graph-style email payload; encryption round trip and wrong-key rejection |
 | `test_events.py` | 15 | Payloads must match their schema; **an event commits with its change or not at all**; a processed document reaches the log and the daily stats; an agent workflow emits its full lifecycle; **duplicate deliveries take effect once**; **events wait in the outbox while Redis is down**, then publish; **a crashed consumer's messages are reclaimed**; subscribers receive **HMAC-signed** events, only for their subscribed types; **a failing endpoint is retried, dead-lettered and replayed**; a transient failure recovers without a dead letter; retries wait for their backoff; subscription URLs must be allowlisted and types known; disabled or deleted subscriptions receive nothing; events are tenant-scoped and role-restricted |
 | `test_observability.py` | 15 | `/metrics` uses **route templates, never raw paths with IDs**; metrics token required when set; metrics can be disabled; **a question is one trace** (server span with route, status and request ID, `rag.retrieve`/`rag.answer` children, database spans **without bound values**) and the response's `X-Trace-ID` matches; an incoming `traceparent` is continued; 5xx marks the span as failed; **log lines carry the trace ID**; **the worker joins the upload's trace**; LLM **tokens and estimated cost** (prefix-matched prices) in metrics, span and summary; unpriced models cost 0; LLM failures counted and marked; **an approval's trace includes the agent tool and the ServiceNow call, which receives our `traceparent`**, and the events it writes carry the trace; **upload → worker → event → webhook is one trace**, the webhook receiver gets the `traceparent`; the summary API's numbers (answer rate, latency, daily series, documents) are correct, **tenant-scoped** and manager/admin only |
+| `test_incidents.py` | 18 | On **synthetic telemetry** written the way connectors, worker and agents write it: a credential change followed by 401s gives evidence (change, failures grouped per system with status classes, failing health check, failed agent run), a **time-ordered timeline whose every entry cites evidence**, and hypotheses that are **separate, attributed and cite real evidence**, ranked "the credentials saved at … are probably wrong" first; a change before 5xx failures is suspected, **a change followed by a successful call is not**; a quiet window gives **no evidence and no hypotheses**; failures outside the window are ignored; webhook dead letters (receiver host), document errors and unanswered questions become evidence; **runbooks found in the organization's documents** for H1; window validation; **employees get 403, other organizations 404 and see none of the other tenant's failures**; remediation is an **agent run waiting for approval (nothing created before), the proposer can't approve it**, a second one is refused, approval creates the ticket; unknown hypothesis IDs rejected; resolve and re-investigate; **uncited or malformed hypotheses are dropped**; the **LLM analyzer gets summaries without user IDs** and its uncited claims are removed; unreadable LLM output falls back to the rules |
 | `test_rate_limit.py` | 6 | Repeated failed logins **lock the account temporarily** (even the right password gets 429 with `Retry-After`), other accounts unaffected; successful logins don't count; per-IP login and sign-up limits; **Redis down → requests still allowed** and readiness stays ok with Redis reported as a non-critical error |
 
 Lint (`ruff check`, `ruff format --check`) clean. `pip-audit`: no known vulnerabilities.
 
-### Frontend: 54 passed
+### Frontend: 59 passed
 
 Plus `tsc` type check, production build, and `npm audit` (production dependencies) clean.
 
@@ -93,8 +94,18 @@ Plus `tsc` type check, production build, and `npm audit` (production dependencie
 | `integrations.test.tsx` | 6 | Connection health, masked credentials, webhook URL and the call log (attempts, errors); connecting with the bundled mock values sends the right payload and shows the webhook secret once; the server's refusal (e.g. host not allowed) is shown; admins can test a failing connection; read-only for managers; agent runs link the ServiceNow incident and show the Salesforce customer |
 | `events.test.tsx` | 5 | Pipeline health, dead letters, subscriptions and the event log (expandable payloads); an admin replays a dead letter; creating a subscription sends the right payload and shows the signing secret once; managers can look but not replay or change subscriptions; an unreachable event bus is explained |
 | `observability.test.tsx` | 4 | AI Chat KPIs (questions, no-evidence rate, p50/p95, cost), questions-per-day chart and per-model table; agents and approval wait; connector table flags success below 95%; dead-letter and tracing badges; changing the period refetches; empty period and tracing-off messages; hidden from employees |
+| `incidents.test.tsx` | 5 | Opening an investigation sends title, severity and window; evidence, timeline, hypotheses ("possible explanations, not facts", confidence, **links to the cited evidence**) and runbooks are shown separately; proposing remediation with chosen hypotheses shows it waiting for approval; resolving; hidden from employees |
 | `chat.test.tsx` | 7 | AI Chat: asking (Enter to send) shows the cited answer, **both the [1] marker and the source card link to the exact chunk**, offline-mode label and latency; follow-ups send the conversation ID; "no evidence" answers are clearly marked; **restricted sources show as unavailable without links**; provider errors show the API's message. Search: ranked passages with keyword badge, score, highlights and chunk links; empty results message |
 
+
+### Phase 9: live incident investigation (2 Dec 2026)
+
+Real API, worker and mock ServiceNow on PostgreSQL and Redis, driven by a script over the HTTP API. An approved ticket succeeded; then an admin saved a wrong ServiceNow password and two approved agent actions failed with **real 401s**. A manager opened "Tickets are not reaching ServiceNow" for the last 30 minutes:
+
+- **Evidence (5)**: integration created; integration updated (secrets); 3 failed calls to Live ServiceNow out of 6, HTTP 401 (create_incident, health_check); last health check failing; 2 failed agent runs (create_ticket).
+- **Hypotheses (rules)**: H1 high, citing the change, the failures and the health check: "The credentials saved for Live ServiceNow at 15:27 UTC are probably wrong: calls were rejected with HTTP 401/403 right after." H2 medium: the agent failures are a consequence of the ServiceNow failures.
+- **Runbook**: the uploaded `servicenow-runbook` matched H1 and H2.
+- **Remediation**: the manager's ticket waited for approval; the manager's own approval was refused (403); after the password was fixed, the admin approved and the ticket was created as **INC0010002 in the mock ServiceNow**. Resolving emitted `incident.resolved`.
 
 ### Phase 8: live observability run (2 Dec 2026)
 
