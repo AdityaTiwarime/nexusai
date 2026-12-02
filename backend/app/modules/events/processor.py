@@ -106,7 +106,7 @@ class EventProcessor:
                 await session.scalars(
                     select(DomainEvent)
                     .where(DomainEvent.published_at.is_(None))
-                    .order_by(DomainEvent.occurred_at, DomainEvent.id)
+                    .order_by(DomainEvent.occurred_at, DomainEvent.seq)
                     .limit(self.settings.event_batch_size)
                     .with_for_update(skip_locked=True)
                 )

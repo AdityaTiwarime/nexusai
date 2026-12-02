@@ -169,7 +169,7 @@ async def list_events(
     query = select(DomainEvent).where(DomainEvent.organization_id == user.organization_id)
     if type:
         query = query.where(DomainEvent.type == type)
-    query = query.order_by(DomainEvent.occurred_at.desc(), DomainEvent.id.desc()).limit(limit)
+    query = query.order_by(DomainEvent.occurred_at.desc(), DomainEvent.seq.desc()).limit(limit)
     return list((await session.scalars(query)).all())
 
 
