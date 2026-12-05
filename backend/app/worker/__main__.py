@@ -31,6 +31,7 @@ from app.llm.embeddings import build_embedder
 from app.modules.documents.storage import LocalStorage
 from app.modules.events.processor import EventProcessor
 from app.worker.ingestion import Ingestor
+from app.worker.scanning import build_scanner
 
 logger = logging.getLogger("nexusai.worker")
 HEARTBEAT_SECONDS = 5
@@ -80,7 +81,13 @@ async def run(settings: Settings) -> None:
     db = Database(settings)
     obs.instrument_engine(db.engine)
     embedder = build_embedder(settings)
-    ingestor = Ingestor(db.session_factory, LocalStorage(settings.storage_dir), embedder, settings)
+    ingestor = Ingestor(
+        db.session_factory,
+        LocalStorage(settings.storage_dir),
+        embedder,
+        settings,
+        scanner=build_scanner(settings),
+    )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

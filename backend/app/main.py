@@ -14,6 +14,7 @@ from app.api import health, metrics
 from app.core import observability as obs
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.core.mailer import build_mailer
 from app.core.middleware import RequestContextMiddleware
 from app.core.rate_limit import build_rate_limiter
 from app.db.session import Database
@@ -51,6 +52,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
+        app.state.mailer = build_mailer(settings)
+        # Tests set this to reach the mock identity provider in-process.
+        app.state.sso_transport = None
         app.state.db = Database(settings)
         obs.instrument_engine(app.state.db.engine)
         app.state.storage = LocalStorage(settings.storage_dir)

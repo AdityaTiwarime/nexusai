@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 
-import type { Role } from "../api/client";
+import { api, type Role } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { ROLE_LABELS } from "./ui";
 
@@ -27,7 +28,33 @@ const NAV: NavItem[] = [
   { label: "Audit Logs", to: "/audit-logs", roles: ["org_admin"] },
   { label: "Observability", to: "/observability", roles: ["org_admin", "manager"] },
   { label: "Incidents", to: "/incidents", roles: ["org_admin", "manager"] },
+  { label: "Sign-in Policy", to: "/settings/security", roles: ["org_admin"] },
+  { label: "Account Security", to: "/account/security" },
 ];
+
+function VerifyBanner() {
+  const [state, setState] = useState<"idle" | "sent" | "error">("idle");
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-900">
+      <span>Please verify your email address using the link we sent you.</span>
+      {state === "sent" ? (
+        <span>New link sent.</span>
+      ) : (
+        <button
+          className="font-medium underline"
+          onClick={() =>
+            api
+              .resendVerification()
+              .then(() => setState("sent"))
+              .catch(() => setState("error"))
+          }
+        >
+          {state === "error" ? "Couldn't send, try again later" : "Resend link"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function Layout() {
   const { me, hasRole, logout } = useAuth();
@@ -91,6 +118,7 @@ export function Layout() {
             </button>
           </div>
         </header>
+        {me?.account && !me.account.email_verified && <VerifyBanner />}
         <main className="flex-1 p-6 lg:p-8">
           <Outlet />
         </main>

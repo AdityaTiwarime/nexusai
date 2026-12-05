@@ -181,12 +181,60 @@ export interface Organization {
   name: string;
   slug: string;
   is_active: boolean;
+  require_mfa?: boolean;
   created_at: string;
+}
+
+export interface AccountState {
+  email_verified: boolean;
+  mfa_enabled: boolean;
+  mfa_setup_required: boolean;
+  sso_only: boolean;
 }
 
 export interface Me {
   user: User;
   organization: Organization | null;
+  account?: AccountState;
+}
+
+export interface LoginResponse {
+  access_token: string | null;
+  token_type: string;
+  expires_in: number | null;
+  mfa_required: boolean;
+  mfa_token: string | null;
+}
+
+export interface MfaStatus {
+  enabled: boolean;
+  required_by_organization: boolean;
+  recovery_codes_remaining: number;
+}
+
+export interface SsoConnection {
+  id: string;
+  issuer: string;
+  client_id: string;
+  email_domains: string[];
+  enabled: boolean;
+  enforce_sso: boolean;
+  auto_provision: boolean;
+  default_role: "employee" | "manager";
+  redirect_uri: string;
+  login_url: string;
+  updated_at: string;
+}
+
+export interface SsoConnectionInput {
+  issuer: string;
+  client_id: string;
+  client_secret?: string;
+  email_domains: string[];
+  enabled: boolean;
+  enforce_sso: boolean;
+  auto_provision: boolean;
+  default_role: "employee" | "manager";
 }
 
 export interface AuditLog {
@@ -629,7 +677,36 @@ export const api = {
   systemInfo: () => request<SystemInfo>("/system/info"),
 
   login: (email: string, password: string) =>
-    request<TokenResponse>("/auth/login", json({ email, password })),
+    request<LoginResponse>("/auth/login", json({ email, password })),
+  loginMfa: (mfaToken: string, factor: { code: string } | { recovery_code: string }) =>
+    request<TokenResponse>("/auth/login/mfa", json({ mfa_token: mfaToken, ...factor })),
+  verifyEmail: (token: string) => request<void>("/auth/verify-email", json({ token })),
+  resendVerification: () => request<{ status: string }>("/auth/verify-email/resend", { method: "POST" }),
+  forgotPassword: (email: string) => request<{ status: string }>("/auth/password/forgot", json({ email })),
+  resetPassword: (token: string, password: string) =>
+    request<void>("/auth/password/reset", json({ token, password })),
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/auth/password/change", json({ current_password, new_password })),
+  mfaStatus: () => request<MfaStatus>("/auth/mfa"),
+  mfaSetup: () => request<{ secret: string; otpauth_uri: string }>("/auth/mfa/setup", { method: "POST" }),
+  mfaEnable: (code: string) => request<{ recovery_codes: string[] }>("/auth/mfa/enable", json({ code })),
+  mfaDisable: (password: string, code: string) => request<void>("/auth/mfa/disable", json({ password, code })),
+  mfaRecoveryCodes: (password: string) =>
+    request<{ recovery_codes: string[] }>("/auth/mfa/recovery-codes", json({ password })),
+  ssoLookup: (email: string) =>
+    request<{ sso: boolean; organization: string | null }>(`/auth/sso/lookup?email=${encodeURIComponent(email)}`),
+  ssoStartUrl: (organization: string, loginHint?: string) =>
+    `${API_BASE}/auth/sso/${encodeURIComponent(organization)}/start` +
+    (loginHint ? `?login_hint=${encodeURIComponent(loginHint)}` : ""),
+  updateOrgSecurity: (require_mfa: boolean) =>
+    request<Organization>("/organizations/current/security", {
+      method: "PATCH",
+      body: JSON.stringify({ require_mfa }),
+    }),
+  getSso: () => request<SsoConnection | null>("/organizations/current/sso"),
+  saveSso: (input: SsoConnectionInput) =>
+    request<SsoConnection>("/organizations/current/sso", { method: "PUT", body: JSON.stringify(input) }),
+  deleteSso: () => request<void>("/organizations/current/sso", { method: "DELETE" }),
   register: (input: RegisterInput) => request<TokenResponse>("/auth/register", json(input)),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   me: () => request<Me>("/auth/me"),

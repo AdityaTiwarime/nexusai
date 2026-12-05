@@ -22,6 +22,14 @@ x-backend-env: &backend-env
   NEXUS_INTEGRATION_ALLOWED_HOSTS: ${NEXUS_INTEGRATION_ALLOWED_HOSTS:-mock-services,localhost}
   # How other containers (e.g. the mock ServiceNow sending webhooks) reach this API.
   NEXUS_PUBLIC_API_URL: ${NEXUS_PUBLIC_API_URL:-http://backend:8000}
+  # Account security (Phase 10): links in emails, the local mail catcher, SSO and malware scan.
+  NEXUS_PUBLIC_APP_URL: ${NEXUS_PUBLIC_APP_URL:-http://localhost:5173}
+  NEXUS_MAIL_BACKEND: ${NEXUS_MAIL_BACKEND:-smtp}
+  NEXUS_SMTP_HOST: ${NEXUS_SMTP_HOST:-mailpit}
+  NEXUS_SMTP_PORT: ${NEXUS_SMTP_PORT:-1025}
+  NEXUS_SSO_ALLOWED_HOSTS: ${NEXUS_SSO_ALLOWED_HOSTS:-mock-services,localhost}
+  NEXUS_MALWARE_SCANNER: ${NEXUS_MALWARE_SCANNER:-none}
+  NEXUS_CLAMAV_HOST: ${NEXUS_CLAMAV_HOST:-clamav}
   # Traces: set to http://jaeger:4318 when running the observability profile.
   NEXUS_OTEL_EXPORTER_OTLP_ENDPOINT: ${NEXUS_OTEL_EXPORTER_OTLP_ENDPOINT:-}
 
@@ -111,6 +119,18 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # Catches every account email (verification, password reset). Inbox: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    ports:
+      - "${MAILPIT_PORT:-8025}:8025"
+
+  # --- Malware scanning (optional): docker compose --profile security up ------------------
+  # Set NEXUS_MALWARE_SCANNER=clamav. The first start downloads virus definitions (minutes).
+  clamav:
+    image: clamav/clamav:1.4.1
+    profiles: [security]
 
   # --- Observability (optional): docker compose --profile observability up ---------------
   prometheus:

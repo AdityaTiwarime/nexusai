@@ -117,12 +117,15 @@ The app loads nothing from other origins, so the CSP needs no exceptions. All pa
 | Abuse of the AI endpoint (cost) | Per-user rate limit on questions and searches; the model isn't called when nothing relevant was retrieved. |
 | Seeing restricted documents | Per-document `min_role`, applied in the SQL query; hidden documents return 404 like missing ones; duplicates of hidden documents don't reveal their ID (tested). |
 
+## Account security (Phase 10, part 2)
+
+Email verification, password reset and change, TOTP MFA with recovery codes (organizations can require it), OIDC single sign-on and malware scanning of uploads. Design and threat table: [`account-security.md`](account-security.md).
+
 ## Known limitations (planned)
 
 | Limitation | Plan |
 |---|---|
-| No malware scanning of uploads | Add a ClamAV (or cloud) scan step in the worker before parsing (next part of Phase 10). |
-| No email verification or password reset | Next part of Phase 10 (the email connector exists now, for agent emails). |
-| No MFA or SSO (OAuth2/OIDC) | Next part of Phase 10. |
-| Admin sets the first password for new users | Replace with invite links once email is available. |
+| Admin sets the first password for new users | Replace with invite links (the email sender now exists). |
+| SSO is OIDC only; no SAML or SCIM | Add if a customer needs them. |
+| TOTP only; no passkeys (WebAuthn) | Add WebAuthn as a second factor option. |
 | HS256 shared secret | Sufficient for a single service; move to RS256 with key rotation if other services need to verify tokens. |

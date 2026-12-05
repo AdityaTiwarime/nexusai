@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core import observability as obs
 from app.core.config import Settings
 from app.llm.embeddings import EmbeddingError, EmbeddingProvider
+from app.modules.audit import service as audit
 from app.modules.documents.chunking import chunk_segments
 from app.modules.documents.models import (
     Document,
@@ -41,6 +42,7 @@ from app.modules.documents.models import (
 from app.modules.documents.parsing import ParseError, parse_document
 from app.modules.documents.storage import Storage
 from app.modules.events.service import emit
+from app.worker.scanning import ScanError, Scanner
 
 logger = logging.getLogger("nexusai.worker")
 
@@ -77,6 +79,12 @@ class _Permanent(Exception):
     """Fails the document with a message that is safe to show to users."""
 
 
+class _Quarantined(Exception):
+    def __init__(self, signature: str) -> None:
+        super().__init__(signature)
+        self.signature = signature
+
+
 class Ingestor:
     def __init__(
         self,
@@ -85,8 +93,10 @@ class Ingestor:
         embedder: EmbeddingProvider,
         settings: Settings,
         worker_id: str | None = None,
+        scanner: Scanner | None = None,
     ) -> None:
         self.sessions = session_factory
+        self.scanner = scanner
         self.storage = storage
         self.embedder = embedder
         self.settings = settings
@@ -139,6 +149,17 @@ class Ingestor:
             outcome = "superseded"
             await self._finish(job, JobStatus.SUPERSEDED)
             logger.info("job superseded", extra=log)
+        except _Quarantined as exc:
+            outcome = "quarantined"
+            await self._quarantine(job, exc.signature)
+            logger.warning("file quarantined", extra={**log, "signature": exc.signature})
+        except ScanError as exc:
+            outcome = "error"
+            # Fail closed: an unscanned file is never parsed. Retried, then failed.
+            await self._fail(
+                job, str(exc), "The file couldn't be scanned for malware", retryable=True
+            )
+            logger.warning("malware scan unavailable", extra={**log, "error": str(exc)})
         except _Permanent as exc:
             outcome = "failed"
             await self._fail(job, str(exc), str(exc), retryable=False)
@@ -193,6 +214,13 @@ class Ingestor:
             data = self.storage.get(storage_key)
         except FileNotFoundError:
             raise _Permanent("The uploaded file is missing from storage") from None
+
+        if self.scanner is not None:
+            with obs.tracer.start_as_current_span("ingestion.malware_scan") as scan_span:
+                result = await self.scanner.scan(data)
+                scan_span.set_attribute("nexus.clean", result.clean)
+            if not result.clean:
+                raise _Quarantined(result.signature or "unknown")
 
         try:
             # Parsing is CPU-bound; keep the event loop (and heartbeat) responsive.
@@ -262,6 +290,44 @@ class Ingestor:
                 job_row.last_error = None
             await session.commit()
         return len(chunks)
+
+    async def _quarantine(self, job: ClaimedJob, signature: str) -> None:
+        async with self.sessions() as session:
+            row = await session.get(IngestionJob, job.id)
+            document = await session.get(Document, job.document_id)
+            version = await session.get(DocumentVersion, job.version_id)
+            if row is None or document is None or version is None:
+                return
+            row.status = JobStatus.FAILED
+            row.finished_at = datetime.now(UTC)
+            row.last_error = f"Malware detected: {signature}"[:1000]
+            # The bytes are deleted so the file can't be downloaded or reprocessed.
+            self.storage.delete(version.storage_key)
+            if version.version == document.current_version:
+                document.status = DocumentStatus.QUARANTINED
+                document.error = "Blocked: the malware scanner flagged this file"
+                emit(
+                    session,
+                    organization_id=document.organization_id,
+                    type="document.processed",
+                    payload={
+                        "document_id": document.id,
+                        "title": document.title,
+                        "version": version.version,
+                        "status": "failed",
+                        "error": document.error,
+                    },
+                )
+            audit.record(
+                session,
+                action="document.quarantined",
+                organization_id=document.organization_id,
+                actor_id=None,
+                target_type="document",
+                target_id=document.id,
+                details={"version": version.version, "signature": signature},
+            )
+            await session.commit()
 
     async def _finish(self, job: ClaimedJob, status: JobStatus) -> None:
         async with self.sessions() as session:

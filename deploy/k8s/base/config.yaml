@@ -18,6 +18,10 @@ data:
   NEXUS_INTEGRATION_ALLOWED_HOSTS: ""
   NEXUS_CORS_ORIGINS: https://nexusai.example.com
   NEXUS_PUBLIC_API_URL: https://nexusai.example.com
+  NEXUS_PUBLIC_APP_URL: https://nexusai.example.com
+  NEXUS_MAIL_BACKEND: log
+  NEXUS_SSO_ALLOWED_HOSTS: ""
+  NEXUS_MALWARE_SCANNER: none
   # Only the frontend's nginx can reach the API (network policy), and the ingress in
   # front of it sets X-Forwarded-For.
   FORWARDED_ALLOW_IPS: "*"

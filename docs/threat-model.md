@@ -44,6 +44,18 @@ flowchart LR
 | D | Request floods | Rate limits on auth and AI endpoints, upload size limits at nginx and API | `test_rate_limit.py`, `test_documents.py` |
 | E | Cross-tenant access (IDOR), privilege escalation | Tenant scoping from the token's user, 404 for foreign IDs, server-side RBAC re-read from the database | `test_rbac_and_tenancy.py` |
 
+### B1a: Account security (Phase 10 part 2)
+
+| STRIDE | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| S | Stolen password alone signs someone in | TOTP second factor (encrypted secret, replay refused, rate-limited codes); organizations can require it | `test_account_security.py` |
+| S | Password reset link guessed, leaked or reused | 256-bit single-use tokens, hashes only, 30-minute lifetime, newest link only; reset signs out every session | `test_account_security.py` |
+| I | "Forgot password" reveals which emails have accounts | Same answer for every email; the email is sent in the background so response time doesn't show whether one was sent; send failures are logged, never shown | `test_account_security.py` |
+| S/T | Forged or replayed SSO sign-in (CSRF, code interception, token replay, `alg=none`) | Server-side single-use state, PKCE S256, nonce, JWKS signature with pinned algorithms, `iss`/`aud`/`exp` checks | `test_account_security.py` |
+| E | Another organization's identity provider takes over an account | Domains limited to the org's verified admins and to one org; accounts in other orgs never signed in | `test_account_security.py` |
+| I/E | SSRF through an SSO issuer URL | Issuer host allowlist; endpoints must stay on the issuer's host; no redirects | `test_account_security.py` |
+| T/E | Malicious upload exploits a parser | ClamAV scan before parsing; quarantine and delete; fail closed if the scanner is down | `test_malware_scanning.py` |
+
 ### B2: Application → data stores
 
 | STRIDE | Threat | Mitigation | Evidence |

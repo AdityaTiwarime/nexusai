@@ -12,6 +12,8 @@ import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { DocumentDetailPage } from "./pages/DocumentDetailPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ForgotPasswordPage, ResetPasswordPage, SsoCompletePage, VerifyEmailPage } from "./pages/AccountPages";
+import { OrgSecurityPage, SecurityPage } from "./pages/SecurityPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { IncidentDetailPage, IncidentsPage } from "./pages/IncidentsPage";
 import { ObservabilityPage } from "./pages/ObservabilityPage";
@@ -26,9 +28,14 @@ export function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/sso/complete" element={<SsoCompletePage />} />
         <Route element={<RequireAuth />}>
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="account/security" element={<SecurityPage />} />
             <Route element={<RequireAuth roles={["org_admin", "manager", "employee"]} />}>
               <Route path="documents" element={<DocumentsPage />} />
               <Route path="documents/:id" element={<DocumentDetailPage />} />
@@ -49,6 +56,7 @@ export function App() {
             </Route>
             <Route element={<RequireAuth roles={["org_admin"]} />}>
               <Route path="audit-logs" element={<AuditLogsPage />} />
+              <Route path="settings/security" element={<OrgSecurityPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>

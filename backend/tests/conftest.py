@@ -38,6 +38,9 @@ API = "/api/v1"
 PASSWORD = "Correct-Horse-Battery-9"
 TEST_REDIS_URL = os.environ.get("NEXUS_TEST_REDIS_URL", "redis://localhost:6379/15")
 TABLES = [
+    "sso_connections",
+    "mfa_recovery_codes",
+    "account_tokens",
     "incidents",
     "event_consumptions",
     "event_daily_counts",
@@ -72,6 +75,8 @@ def make_settings(**overrides: object) -> Settings:
         # Off by default so tests don't need Redis or trip limits; test_rate_limit.py turns it on.
         "rate_limit_enabled": False,
         "redis_url": TEST_REDIS_URL,
+        # Account emails are kept in memory so tests can read the links (Phase 10).
+        "mail_backend": "memory",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)

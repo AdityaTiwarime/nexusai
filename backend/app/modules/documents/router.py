@@ -135,7 +135,9 @@ async def list_documents(
     session: Session,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
-    status: Annotated[Literal["queued", "processing", "ready", "failed"] | None, Query()] = None,
+    status: Annotated[
+        Literal["queued", "processing", "ready", "failed", "quarantined"] | None, Query()
+    ] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
 ) -> DocumentPage:
     base = service.visible_documents(caller)
@@ -219,8 +221,13 @@ async def download_document(
     )
     if row is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, "Version not found")
+    try:
+        content = storage.get(row.storage_key)
+    except FileNotFoundError:
+        # Quarantined files have their bytes deleted.
+        raise HTTPException(http.HTTP_404_NOT_FOUND, "This file is not available") from None
     return Response(
-        content=storage.get(row.storage_key),
+        content=content,
         # Always a download, never rendered inline: uploaded files are untrusted content.
         media_type="application/octet-stream",
         headers={

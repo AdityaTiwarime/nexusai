@@ -8,7 +8,12 @@ type Status = "loading" | "authenticated" | "anonymous";
 interface AuthState {
   status: Status;
   me: Me | null;
-  login: (email: string, password: string) => Promise<void>;
+  /** Returns an MFA challenge token when a second factor is needed, otherwise null. */
+  login: (email: string, password: string) => Promise<string | null>;
+  completeMfa: (mfaToken: string, factor: { code: string } | { recovery_code: string }) => Promise<void>;
+  /** Pick up a session whose refresh cookie was set elsewhere (SSO callback). */
+  resumeSession: () => Promise<boolean>;
+  reloadMe: () => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
   hasRole: (...roles: Role[]) => boolean;
@@ -59,10 +64,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       status,
       me,
       login: async (email, password) => {
-        const tokens = await api.login(email, password);
+        const result = await api.login(email, password);
+        if (result.mfa_required && result.mfa_token) return result.mfa_token;
+        tokenStore.set(result.access_token);
+        await loadMe();
+        return null;
+      },
+      completeMfa: async (mfaToken, factor) => {
+        const tokens = await api.loginMfa(mfaToken, factor);
         tokenStore.set(tokens.access_token);
         await loadMe();
       },
+      resumeSession: async () => {
+        if (!(await refreshSession())) return false;
+        await loadMe();
+        return true;
+      },
+      reloadMe: loadMe,
       register: async (input) => {
         const tokens = await api.register(input);
         tokenStore.set(tokens.access_token);

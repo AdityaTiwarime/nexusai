@@ -61,6 +61,39 @@ class Settings(BaseSettings):
     # Lets anyone create a new organization (fine for a demo; turn off for private deployments).
     allow_public_signup: bool = True
 
+    # --- Account security (Phase 10) ---
+    # Where people open the app; links in emails point here.
+    public_app_url: str = "http://localhost:5173"
+    # "log" writes emails to the log (local development), "smtp" sends them, "memory"
+    # keeps them in a list (tests).
+    mail_backend: Literal["log", "smtp", "memory"] = "log"
+    mail_from: str = "NexusAI <no-reply@nexusai.local>"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = False
+    smtp_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    # Unverified users can sign in but are asked to verify; set True to block them instead.
+    require_email_verification: bool = False
+    verify_email_token_hours: int = Field(default=48, ge=1, le=720)
+    password_reset_token_minutes: int = Field(default=30, ge=5, le=1440)
+    password_reset_rate_limit: int = Field(default=5, ge=1)  # requests per hour per IP/email
+    mfa_issuer: str = "NexusAI"
+    mfa_challenge_minutes: int = Field(default=5, ge=1, le=30)
+    mfa_failures_per_user: int = Field(default=5, ge=1)  # failed codes per 15 min
+    sso_state_minutes: int = Field(default=10, ge=1, le=60)
+    sso_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    # OIDC issuers must be on this list (protects against SSRF through the issuer URL).
+    sso_allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "mock-services"]
+    )
+    # Malware scanning of uploads: "none" or "clamav" (clamd over TCP, INSTREAM).
+    malware_scanner: Literal["none", "clamav"] = "none"
+    clamav_host: str = "localhost"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_seconds: float = Field(default=30, gt=0, le=300)
+
     # --- Redis (rate limiting) ---
     redis_url: str = "redis://localhost:6379/0"
     # If Redis is down, requests are allowed (fail open) and a warning is logged.
@@ -203,7 +236,7 @@ class Settings(BaseSettings):
             raise ValueError("database_url must use the 'postgresql+asyncpg' driver")
         return value
 
-    @field_validator("integration_allowed_hosts", mode="before")
+    @field_validator("integration_allowed_hosts", "sso_allowed_hosts", mode="before")
     @classmethod
     def split_hosts(cls, value: object) -> object:
         if isinstance(value, str):

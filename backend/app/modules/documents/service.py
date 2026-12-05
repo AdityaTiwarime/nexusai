@@ -264,6 +264,8 @@ async def reprocess(
 ) -> Document:
     if not can_manage(user, document):
         raise Forbidden("Only an org admin or the uploader can reprocess this document")
+    if document.status == DocumentStatus.QUARANTINED:
+        raise Forbidden("A quarantined file can't be reprocessed. Upload a clean version instead.")
     version = await session.scalar(
         select(DocumentVersion).where(
             DocumentVersion.document_id == document.id,

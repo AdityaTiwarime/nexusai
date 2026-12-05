@@ -4,10 +4,12 @@
 
 **Enterprise Intelligence & Autonomous Workflow Platform.** A portfolio implementation of the kind of system a Forward Deployed Engineer builds: it connects scattered company knowledge, business applications and workflows into one secure, AI-powered platform with cited answers, approval-gated AI agents and full observability.
 
-> **Status: Phases 1–9 and the first part of Phase 10 complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; observability; incident investigation; cloud deployment and security hardening). Phase 10 part 2 (email verification, password reset, SSO/MFA) is next. This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
+> **Status: all 10 phases complete** (foundation; authentication, roles and multi-tenancy; document intelligence; RAG engine and AI Chat; AI agents with human approval; integrations; reliable events; observability; incident investigation; cloud deployment, security hardening and account security). This README only describes what is actually built and tested. See [`docs/roadmap.md`](docs/roadmap.md) for the plan and live feature status.
 
 | Integrations: health and call log | Agent run across ServiceNow, Salesforce and email |
 |---|---|
+| **Sign-in: password, MFA or SSO** | **Two-factor setup** |
+| ![Sign in](docs/screenshots/login.png) | ![MFA setup](docs/screenshots/mfa-setup.png) |
 | ![Integrations](docs/screenshots/integrations.png) | ![Agent run](docs/screenshots/workflow-integrations.png) |
 | **Approval: exactly what will run** | **AI Chat with citations** |
 | ![Approvals](docs/screenshots/approvals.png) | ![AI Chat](docs/screenshots/chat.png) |
@@ -31,6 +33,14 @@ A 5,000-person company keeps knowledge in documents, a CRM, a ticketing system a
 All data is synthetic. No real customer data or credentials are used.
 
 ## What works today
+
+**Phase 10 (part 2): account security, malware scanning, load tests**
+
+- **Email verification and password reset** with single-use, hashed, short-lived links; reset and password change sign out every session and send a notice; "forgot password" never reveals whether an account exists.
+- **Two-factor authentication (TOTP)**: QR setup, encrypted secret, replay protection, 10 one-time recovery codes, rate-limited codes, and organizations can **require MFA** for everyone.
+- **Single sign-on with OpenID Connect** (Okta, Entra ID, Google): PKCE, single-use state, nonce, ID token signature checked against the provider's keys, issuer allowlist against SSRF, first-sign-in account creation, and **SSO-only** mode with admin break-glass. Tested end to end against a bundled mock identity provider, including in a real browser.
+- **Malware scanning** of uploads with ClamAV before parsing; flagged files are quarantined and deleted; fails closed.
+- **Load test** (Locust, 50 users): p95 18 ms across the app on 2 vCPUs, and it found a real bug: Argon2 hashing blocked the event loop during sign-in bursts (fixed; AI Chat p99 during a burst 1.4 s → 44 ms). Details: [`docs/account-security.md`](docs/account-security.md), [`docs/performance.md`](docs/performance.md).
 
 **Phase 9: incident investigation**
 
@@ -263,6 +273,11 @@ Interactive docs: http://localhost:8000/docs (disabled in production).
 | POST | `/api/v1/events/failures/replay` | org admin | Replay a dead letter (audited) |
 | GET / POST / PATCH / DELETE | `/api/v1/events/subscriptions` | view: manager; change: org admin | Signed outbound webhooks per event type (secret shown once) |
 | GET | `/api/v1/observability/summary?days=7` | manager, org admin | Organization's AI Chat, agent, connector and processing health (1–90 days) |
+| POST | `/api/v1/auth/login/mfa` | public | Second sign-in step: authenticator code or recovery code |
+| POST | `/api/v1/auth/verify-email`, `/auth/password/forgot`, `/auth/password/reset` | public | Email verification and password reset links |
+| POST | `/api/v1/auth/password/change`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable` | signed in | Password and two-factor management |
+| GET | `/api/v1/auth/sso/lookup`, `/auth/sso/{org}/start`, `/auth/sso/callback` | public | OpenID Connect single sign-on |
+| PATCH, PUT | `/api/v1/organizations/current/security`, `/organizations/current/sso` | org admin | Require MFA; configure SSO |
 | POST | `/api/v1/incidents` | manager, org admin | Open and investigate an incident (title, severity, window) |
 | GET | `/api/v1/incidents`, `/api/v1/incidents/{id}` | manager, org admin | Incidents; evidence, timeline, hypotheses, runbooks, remediation status |
 | POST | `/api/v1/incidents/{id}/investigate`, `/remediation`, `/resolve` | manager, org admin | Re-investigate, propose the approval-gated ticket, resolve |
@@ -292,6 +307,9 @@ All backend settings are environment variables with the `NEXUS_` prefix, validat
 - [`docs/events-design.md`](docs/events-design.md): outbox, Redis Streams, exactly-once effects, dead letters, signed webhooks
 - [`docs/observability.md`](docs/observability.md): traces across API and worker, metrics, alerts, dashboard, AI cost, honest limits
 - [`docs/incidents-design.md`](docs/incidents-design.md): evidence vs. hypotheses, analyzers, runbooks, approval-gated remediation, honest limits
+- [`docs/account-security.md`](docs/account-security.md): email verification, password reset, MFA, OIDC SSO, malware scanning, honest limits
+- [`docs/performance.md`](docs/performance.md): load test method, results and the bug it found
+- [`docs/interview-pack.md`](docs/interview-pack.md): architecture walkthrough, design decisions and trade-offs, numbers, likely questions
 - [`docs/operations.md`](docs/operations.md): services, worker, queries, troubleshooting
 - [`docs/testing.md`](docs/testing.md): test strategy and actual results
 

@@ -16,10 +16,10 @@ from app.modules.auth.models import Organization, RefreshToken, User
 from app.modules.auth.roles import Role
 from app.modules.auth.security import (
     create_access_token,
-    hash_password,
+    hash_password_async,
     hash_refresh_token,
     new_refresh_token,
-    verify_password,
+    verify_password_async,
 )
 
 
@@ -98,7 +98,7 @@ async def register_organization(
         organization_id=org.id,
         email=email,
         full_name=full_name.strip(),
-        password_hash=hash_password(password),
+        password_hash=await hash_password_async(password),
         role=Role.ORG_ADMIN.value,
         last_login_at=datetime.now(UTC),  # registering also signs the user in
     )
@@ -122,7 +122,7 @@ async def authenticate(
 ) -> User:
     user = await session.scalar(select(User).where(User.email == email))
     # verify_password runs even for unknown emails, so response time doesn't reveal which exist.
-    password_ok = verify_password(user.password_hash if user else None, password)
+    password_ok = await verify_password_async(user.password_hash if user else None, password)
     org_active = True
     if user and user.organization_id:
         org_active = bool(

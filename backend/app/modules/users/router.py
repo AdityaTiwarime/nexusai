@@ -15,12 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_session
 from app.modules.audit import service as audit
+from app.modules.auth import account
 from app.modules.auth import service as auth_service
 from app.modules.auth.deps import require_roles
 from app.modules.auth.models import User
 from app.modules.auth.roles import Role
 from app.modules.auth.schemas import UserCreate, UserOut, UserUpdate
-from app.modules.auth.security import hash_password
+from app.modules.auth.security import hash_password_async
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -55,13 +56,14 @@ async def get_user(user_id: uuid.UUID, caller: ManagerOrAbove, session: Session)
 async def create_user(
     body: UserCreate, caller: OrgAdmin, session: Session, request: Request
 ) -> User:
+    """Create an account; the new user gets an email to verify their address."""
     if await auth_service.email_taken(session, body.email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
     user = User(
         organization_id=caller.organization_id,
         email=body.email,
         full_name=body.full_name.strip(),
-        password_hash=hash_password(body.password),
+        password_hash=await hash_password_async(body.password),
         role=body.role.value,
     )
     session.add(user)
@@ -77,6 +79,9 @@ async def create_user(
         details={"email": user.email, "role": user.role},
     )
     await session.commit()
+    await account.send_verification(
+        session, user, settings=request.app.state.settings, mailer=request.app.state.mailer
+    )
     await session.refresh(user)
     return user
 

@@ -135,7 +135,7 @@ Key decisions:
 | 7. Events | Event schemas, idempotency, retries, dead-letter handling | Transactional outbox, Redis Streams consumer groups (Kafka not justified at this scale) |
 | 8. Observability ✅ | Traces, metrics, AI metrics (tokens, cost, latency), dashboards | OpenTelemetry (Jaeger), Prometheus, Grafana |
 | 9. Incident investigation | Evidence gathering, timeline, hypotheses, runbook retrieval, approval-gated remediation | builds on 4, 5, 8 |
-| 10. Enterprise UI + hardening | **Part 1 done:** AWS Terraform, production stack with HTTPS, CI/CD with rollback, Kubernetes, security scans, threat model. **Part 2:** email verification, password reset, MFA/SSO, malware scanning, load tests, remaining pages, interview pack | Terraform/OpenTofu, Caddy, Kubernetes (Kustomize, kind), Checkov, Trivy, OWASP ZAP; later Locust |
+| 10. Enterprise UI + hardening | **Part 1 done:** AWS Terraform, production stack with HTTPS, CI/CD with rollback, Kubernetes, security scans, threat model. **Part 2 done:** email verification, password reset, MFA/SSO, malware scanning, load tests, remaining pages, interview pack | Terraform/OpenTofu, Caddy, Kubernetes (Kustomize, kind), Checkov, Trivy, OWASP ZAP; later Locust |
 
 ---
 
@@ -191,7 +191,7 @@ On your machine:
 | Embeddings via provider interface (offline hashing provider; OpenAI provider) stored in pgvector | ✅ Implemented (Phase 3). OpenAI provider tested against a mocked API only |
 | Background worker (PostgreSQL queue, retries with backoff, crash recovery, superseded jobs) | ✅ Implemented (Phase 3) |
 | Documents UI (upload, status, versions, chunks, reprocess, delete) | ✅ Implemented (Phase 3) |
-| OCR for scanned PDFs, malware scanning | ⏳ Not planned yet / Phase 10 |
+| OCR for scanned PDFs | ⏳ Not planned yet |
 | Hybrid search (pgvector + full-text, RRF fusion, permission filtering in SQL, heuristic reranking) | ✅ Implemented (Phase 4) |
 | Agent workflows as LangGraph graphs (plan → read-only steps → approval gate → execute → verify) | ✅ Implemented (Phase 5) |
 | Safe tool registry (search documents, create ticket, email customer) with strict schemas | ✅ Implemented (Phase 5). Emails are recorded, not sent, until Phase 6 |
@@ -212,7 +212,11 @@ On your machine:
 | Kubernetes manifests (restricted Pod Security, network policies, migrate job, PDB, HPA) | ✅ Implemented (Phase 10), deployed to kind in CI |
 | Security scans: Trivy, OWASP ZAP baseline, Checkov, shellcheck | ✅ In CI (Phase 10) |
 | Threat model (STRIDE) | ✅ `docs/threat-model.md` (Phase 10) |
-| Email verification, password reset, SSO/MFA | ⏳ Not built yet (Phase 10, part 2) |
+| Email verification, password reset and change | ✅ Implemented (Phase 10 part 2) |
+| MFA (TOTP + recovery codes, organization can require it) | ✅ Implemented (Phase 10 part 2) |
+| SSO with OpenID Connect (PKCE, state, nonce, JWKS, auto-provisioning, SSO-only) | ✅ Implemented (Phase 10 part 2). Tested against the bundled mock IdP, not a real Okta/Entra tenant |
+| Malware scanning of uploads (ClamAV, quarantine, fail closed) | ✅ Implemented (Phase 10 part 2). Tested with a fake clamd speaking the real protocol |
+| Load tests (Locust) | ✅ Run (Phase 10 part 2), results in `docs/performance.md` |
 | Domain events: versioned schemas, transactional outbox, Redis Streams consumer groups | ✅ Implemented (Phase 7) |
 | Exactly-once effects, retries with backoff, dead letters with replay, crash recovery | ✅ Implemented (Phase 7) |
 | Signed outbound webhooks (subscriptions per event type) and Events page | ✅ Implemented (Phase 7). Delivered to the mock receiver only |
@@ -222,7 +226,7 @@ On your machine:
 | Incident investigation: evidence from own records, cited timeline, hypotheses kept apart and required to cite evidence | ✅ Implemented (Phase 9). Tested with synthetic telemetry and a live run against the mock ServiceNow |
 | Incident analyzers: offline correlation rules (default) and LLM with citation validation and rule fallback | ✅ Implemented (Phase 9). LLM analyzer tested against a mocked API only |
 | Runbook retrieval and approval-gated remediation ticket | ✅ Implemented (Phase 9) |
-| Everything else | ⏳ Planned (Phase 10 part 2) |
+| SAML, SCIM, passkeys | ⏳ Not planned (see `docs/account-security.md`) |
 
 ## 9. Feature verification matrix
 
@@ -242,6 +246,11 @@ Filled in only from real test runs and evidence. See `docs/testing.md`.
 | Enterprise connectors (mock systems) | Yes | Yes | `backend/tests/test_integrations.py`, `test_connectors.py`, `frontend/src/test/integrations.test.tsx`, `scripts/smoke_test.py` |
 | Observability (traces across API/worker/connectors, metrics, alerts, AI cost) | Yes | Yes (tests + a live run with real Jaeger and Prometheus) | `backend/tests/test_observability.py`, `frontend/src/test/observability.test.tsx`, `infra/prometheus/alerts.test.yml`, `docs/observability.md` |
 | Incident investigation | Yes | Yes (synthetic telemetry + a live run against the mock ServiceNow) | `backend/tests/test_incidents.py`, `frontend/src/test/incidents.test.tsx`, `docs/incidents-design.md` |
+| Email verification, password reset and change | Yes | Yes | `backend/tests/test_account_security.py`, `frontend/src/test/security.test.tsx` |
+| MFA (TOTP, recovery codes, organization requirement) | Yes | Yes (tests + a live browser run) | `backend/tests/test_account_security.py`, `frontend/src/test/security.test.tsx`, `docs/account-security.md` |
+| SSO (OpenID Connect) | Yes | Yes (mock IdP in tests + a live browser run; no real Okta/Entra tenant) | `backend/tests/test_account_security.py`, `docs/account-security.md` |
+| Malware scanning of uploads | Yes | Partly (fake clamd speaking the real protocol; not a real ClamAV) | `backend/tests/test_malware_scanning.py` |
+| Load testing | Yes | Yes (Locust, 50 users, 2 vCPUs) | `loadtests/locustfile.py`, `docs/performance.md` |
 | Docker deployment | Yes | Yes (CI builds all images, checks health, and runs an upload → worker → chunks smoke test) | `.github/workflows/ci.yml` (docker job), `scripts/smoke_test.py` |
 | Production stack (HTTPS, headers, rollback) | Yes | Yes (CI: deploy.sh, smoke test over HTTPS, forced rollback, ZAP, Trivy; locally with Caddy + nginx) | `ci.yml` (production-stack job), `deploy/tests`, `docs/testing.md` |
 | AWS infrastructure (Terraform) | Yes | Partly (mocked providers + Checkov; never applied) | `infra/terraform/aws/tests`, `ci.yml` (infra job) |

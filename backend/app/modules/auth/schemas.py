@@ -54,6 +54,79 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+class LoginResponse(BaseModel):
+    """Either tokens, or (when MFA is on) a short-lived challenge for /auth/login/mfa."""
+
+    access_token: str | None = None
+    token_type: str = "bearer"
+    expires_in: int | None = None
+    mfa_required: bool = False
+    mfa_token: str | None = None
+
+
+class MfaLoginRequest(BaseModel):
+    mfa_token: str = Field(max_length=2000)
+    code: str | None = Field(default=None, max_length=10)
+    recovery_code: str | None = Field(default=None, max_length=20)
+
+    @model_validator(mode="after")
+    def one_factor(self):
+        if bool(self.code) == bool(self.recovery_code):
+            raise ValueError("Send either a code or a recovery code")
+        return self
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lower_email(cls, value: str) -> str:
+        return _normalise_email(value)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=PASSWORD_MAX)
+    new_password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class MfaCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=10)
+
+
+class MfaDisableRequest(BaseModel):
+    password: str = Field(max_length=PASSWORD_MAX)
+    code: str = Field(min_length=6, max_length=10)
+
+
+class PasswordConfirm(BaseModel):
+    password: str = Field(max_length=PASSWORD_MAX)
+
+
+class RecoveryCodesResponse(BaseModel):
+    recovery_codes: list[str]
+
+
+class MfaStatus(BaseModel):
+    enabled: bool
+    required_by_organization: bool
+    recovery_codes_remaining: int
+
+
 class OrganizationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -61,6 +134,7 @@ class OrganizationOut(BaseModel):
     name: str
     slug: str
     is_active: bool
+    require_mfa: bool = False
     created_at: datetime
 
 
@@ -77,9 +151,18 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
+class AccountState(BaseModel):
+    email_verified: bool
+    mfa_enabled: bool
+    mfa_setup_required: bool
+    # Signed up through SSO: no NexusAI password, so password and MFA settings don't apply.
+    sso_only: bool
+
+
 class MeResponse(BaseModel):
     user: UserOut
     organization: OrganizationOut | None
+    account: AccountState
 
 
 class UserCreate(_PasswordMixin):

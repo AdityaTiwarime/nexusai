@@ -151,6 +151,14 @@ kubectl -n nexusai port-forward svc/frontend 8080:80    # http://localhost:8080
 
 Re-applying for a new release: `kubectl -n nexusai delete job nexusai-migrate`, then `kubectl apply -k …` again (Jobs are immutable). Helm would turn this into a pre-upgrade hook. Helm isn't used, to keep one templating tool.
 
+## Account emails, SSO and malware scanning
+
+- Set `NEXUS_MAIL_BACKEND=smtp` and the `NEXUS_SMTP_*` variables (any provider; STARTTLS on by default in production). Without them, account emails are only written to the log.
+- For SSO, add your identity provider's host to `NEXUS_SSO_ALLOWED_HOSTS` and register `https://<domain>/api/v1/auth/sso/callback` as the redirect URI. Org admins then configure the connection on the **Sign-in policy** page.
+- For malware scanning, run ClamAV (the `clamav/clamav` image) on the internal network and set `NEXUS_MALWARE_SCANNER=clamav`.
+
+See [`account-security.md`](account-security.md).
+
 ## What CI verifies
 
 | Job | Checks |

@@ -40,6 +40,8 @@ class DocumentStatus(StrEnum):
     PROCESSING = "processing"
     READY = "ready"
     FAILED = "failed"
+    # A malware scanner flagged the file: it is never parsed and its bytes are deleted.
+    QUARANTINED = "quarantined"
 
 
 class JobStatus(StrEnum):

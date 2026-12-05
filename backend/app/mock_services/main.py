@@ -336,3 +336,150 @@ async def send_mail(
 async def get_sender(sender: str) -> dict[str, str]:
     await apply_fault("email")
     return {"mail": sender}
+
+
+# --- OpenID Connect identity provider (Phase 10) --------------------------------------
+# A minimal Okta/Entra-like IdP: discovery, authorization code flow with PKCE (S256),
+# RS256-signed ID tokens and a JWKS endpoint. Users sign in by entering any email
+# (synthetic identities); `login_hint` skips the form so tests can run without a browser.
+
+import jwt as _jwt  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
+from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
+
+OIDC_CLIENT_ID = os.environ.get("MOCK_OIDC_CLIENT_ID", "nexusai")
+OIDC_CLIENT_SECRET = os.environ.get("MOCK_OIDC_CLIENT_SECRET", "oidc-demo-secret")
+_oidc_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_OIDC_KID = "mock-1"
+
+
+@dataclass
+class _AuthCode:
+    email: str
+    client_id: str
+    redirect_uri: str
+    nonce: str
+    challenge: str
+    expires: float
+
+
+_codes: dict[str, _AuthCode] = {}
+
+
+def _issuer(request: Request) -> str:
+    return str(request.base_url).rstrip("/") + "/oidc"
+
+
+@app.get("/oidc/.well-known/openid-configuration")
+async def oidc_discovery(request: Request) -> dict[str, Any]:
+    issuer = _issuer(request)
+    return {
+        "issuer": issuer,
+        "authorization_endpoint": f"{issuer}/authorize",
+        "token_endpoint": f"{issuer}/token",
+        "jwks_uri": f"{issuer}/jwks",
+        "response_types_supported": ["code"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+        "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": ["client_secret_post"],
+        "scopes_supported": ["openid", "email", "profile"],
+    }
+
+
+@app.get("/oidc/jwks")
+async def oidc_jwks() -> dict[str, Any]:
+    jwk = json.loads(_jwt.algorithms.RSAAlgorithm.to_jwk(_oidc_key.public_key()))
+    return {"keys": [jwk | {"kid": _OIDC_KID, "use": "sig", "alg": "RS256"}]}
+
+
+@app.get("/oidc/authorize", response_model=None)
+async def oidc_authorize(
+    client_id: str,
+    redirect_uri: str,
+    state: str,
+    nonce: str,
+    code_challenge: str,
+    response_type: str = "code",
+    scope: str = "",
+    code_challenge_method: str = "S256",
+    login_hint: str | None = None,
+) -> HTMLResponse | RedirectResponse:
+    if client_id != OIDC_CLIENT_ID or response_type != "code" or "openid" not in scope.split():
+        raise HTTPException(400, "invalid_request")
+    if code_challenge_method != "S256":
+        raise HTTPException(400, "PKCE S256 required")
+    if not login_hint:
+        # A plain sign-in page; submitting it comes back here with login_hint.
+        hidden = "".join(
+            f'<input type="hidden" name="{k}" value="{v}">'
+            for k, v in {
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "state": state,
+                "nonce": nonce,
+                "code_challenge": code_challenge,
+                "response_type": response_type,
+                "scope": scope,
+                "code_challenge_method": code_challenge_method,
+            }.items()
+        )
+        return HTMLResponse(
+            "<!doctype html><title>Mock IdP</title>"
+            "<body style='font-family:sans-serif;max-width:24rem;margin:4rem auto'>"
+            "<h1>Mock identity provider</h1><p>Synthetic sign-in for NexusAI SSO testing.</p>"
+            f"<form method='get' action='/oidc/authorize'>{hidden}"
+            "<label>Email <input name='login_hint' type='email' required></label> "
+            "<button>Sign in</button></form></body>"
+        )
+    code = secrets.token_urlsafe(24)
+    _codes[code] = _AuthCode(
+        login_hint.lower(), client_id, redirect_uri, nonce, code_challenge, time.time() + 60
+    )
+    separator = "&" if "?" in redirect_uri else "?"
+    return RedirectResponse(f"{redirect_uri}{separator}code={code}&state={state}", 302)
+
+
+@app.post("/oidc/token")
+async def oidc_token(
+    request: Request,
+    grant_type: str = Form(),
+    code: str = Form(),
+    redirect_uri: str = Form(),
+    client_id: str = Form(),
+    client_secret: str = Form(),
+    code_verifier: str = Form(),
+) -> dict[str, Any]:
+    entry = _codes.pop(code, None)  # single use
+    if client_id != OIDC_CLIENT_ID or not hmac.compare_digest(client_secret, OIDC_CLIENT_SECRET):
+        raise HTTPException(401, "invalid_client")
+    if grant_type != "authorization_code" or entry is None or entry.expires < time.time():
+        raise HTTPException(400, "invalid_grant")
+    if entry.redirect_uri != redirect_uri or entry.client_id != client_id:
+        raise HTTPException(400, "invalid_grant")
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    if not hmac.compare_digest(challenge, entry.challenge):
+        raise HTTPException(400, "invalid_grant: PKCE verification failed")
+    now = int(time.time())
+    name = entry.email.split("@")[0].replace(".", " ").title()
+    id_token = _jwt.encode(
+        {
+            "iss": _issuer(request),
+            "aud": client_id,
+            "sub": hashlib.sha256(entry.email.encode()).hexdigest()[:24],
+            "email": entry.email,
+            "email_verified": not entry.email.startswith("unverified"),
+            "name": name,
+            "nonce": entry.nonce,
+            "iat": now,
+            "exp": now + 300,
+        },
+        _oidc_key,
+        algorithm="RS256",
+        headers={"kid": _OIDC_KID},
+    )
+    return {"access_token": secrets.token_urlsafe(24), "token_type": "Bearer", "id_token": id_token}
